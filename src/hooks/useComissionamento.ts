@@ -15,6 +15,7 @@ import { buildMonthlyDates, clampMonthlyOccurrences } from '@/utils/monthlyDates
 import { removePaymentReceipt, uploadPaymentReceipt } from '@/lib/paymentReceipt';
 import { useFinancialSubmission } from '@/hooks/useFinancialSubmission';
 import { chaveRelatorioDecimoTerceiro, contaDecimoTerceiro, DECIMO_TERCEIRO_SOURCE } from '@/lib/folhaDecimoTerceiro';
+import type { AlteracoesLancamentosEmLote, LancamentoEditavelEmLote } from '@/lib/edicaoLoteLancamentos';
 
 interface OpcoesData {
   cnpj: OpcaoSelect[];
@@ -631,6 +632,32 @@ export function useComissionamento() {
     await fetchData();
   }, [fetchData]);
 
+  const updateRecordsInBulk = useCallback(async (
+    records: LancamentoEditavelEmLote[],
+    changes: AlteracoesLancamentosEmLote,
+  ) => {
+    const { data: updated, error: updateError } = await externalSupabase.rpc('editar_lancamentos_em_lote', {
+      p_ids: records.map(row => row.id),
+      p_versoes: records.map(row => row.updated_at),
+      p_valor: changes.valor ?? null,
+      p_unidade_codigo: changes.unidade_codigo ?? null,
+      p_setor_codigo: changes.setor_codigo ?? null,
+      p_plano_conta_id: changes.plano_conta_id ?? null,
+      p_banco_codigo: changes.banco_codigo ?? null,
+      p_descricao: changes.descricao ?? null,
+    });
+    if (updateError) {
+      if (updateError.code === '40001') {
+        await fetchData();
+        throw new Error('Um ou mais lançamentos mudaram. Nenhuma edição do lote foi aplicada. Confira a lista e selecione novamente.');
+      }
+      throw updateError;
+    }
+    if (updated !== records.length) throw new Error('Não foi possível confirmar a atualização de todo o lote.');
+    await fetchData();
+    return updated as number;
+  }, [fetchData]);
+
   const deleteRecord = useCallback(async (id: string) => {
     const { data: target, error: targetError } = await externalSupabase
       .from('lancamentos_pix')
@@ -1102,6 +1129,7 @@ export function useComissionamento() {
     submitManualEntry,
     updateRecord,
     updateRecordsStatus,
+    updateRecordsInBulk,
     deleteRecord,
     importExcel,
     importOperationalReport,

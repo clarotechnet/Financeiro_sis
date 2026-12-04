@@ -269,6 +269,7 @@ const Comissionamento: React.FC = () => {
                 onCreate={hook.submitManualEntry}
                 onUpdate={hook.updateRecord}
                 onBulkUpdateStatus={hook.updateRecordsStatus}
+                onBulkEdit={hook.updateRecordsInBulk}
                 onDelete={hook.deleteRecord}
                 opcoes={hook.opcoes}
                 canManage={canManageRecords}

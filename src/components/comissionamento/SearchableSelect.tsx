@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,6 +11,7 @@ interface SearchableSelectProps {
   options: OpcaoSelect[];
   required?: boolean;
   disabled?: boolean;
+  placeholder?: string;
 }
 
 export const SearchableSelect: React.FC<SearchableSelectProps> = ({
@@ -20,7 +21,9 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   options,
   required = true,
   disabled = false,
+  placeholder = 'Selecione...',
 }) => {
+  const id = useId();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -44,17 +47,19 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
   return (
     <div className={`space-y-1 relative ${open ? 'z-50' : 'z-auto'}`} ref={ref}>
-      <Label className="text-sm font-medium">{label} {required && '*'}</Label>
+      <Label htmlFor={id} className="text-sm font-medium">{label} {required && '*'}</Label>
       <button
+        id={id}
         type="button"
         disabled={disabled}
+        aria-expanded={open}
         className={`w-full bg-card border rounded-lg px-3 py-2 text-left text-sm text-foreground flex items-center justify-between gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${open ? 'border-primary' : 'border-border'}`}
         onClick={() => {
           if (!disabled) setOpen(prev => !prev);
         }}
       >
         <span className={selectedOption ? 'truncate' : 'text-muted-foreground truncate'}>
-          {selectedOption?.nome || 'Selecione...'}
+          {selectedOption?.nome || placeholder}
         </span>
         <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>

@@ -6,6 +6,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { createPaymentReceiptUrl } from '@/lib/paymentReceipt';
 import {
+  LIMITE_EDICAO_LOTE, podeEditarLancamentoEmLote,
+  type AlteracoesLancamentosEmLote, type LancamentoEditavelEmLote,
+} from '@/lib/edicaoLoteLancamentos';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -14,6 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ComissionamentoEditDialog } from './ComissionamentoEditDialog';
+import { ComissionamentoBulkEditDialog } from './ComissionamentoBulkEditDialog';
 import { ComissionamentoFormDialog } from './ComissionamentoFormDialog';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -35,6 +40,7 @@ interface Props {
   onCreate?: (data: Record<string, any>) => Promise<void>;
   onUpdate: (id: string, updates: Record<string, any>) => Promise<void>;
   onBulkUpdateStatus?: (ids: string[], status: string) => Promise<void>;
+  onBulkEdit: (records: LancamentoEditavelEmLote[], changes: AlteracoesLancamentosEmLote) => Promise<number>;
   onDelete: (id: string) => Promise<void>;
   opcoes: OpcoesData;
   canManage?: boolean;
@@ -320,6 +326,7 @@ export const ComissionamentoTable: React.FC<Props> = ({
   onCreate,
   onUpdate,
   onBulkUpdateStatus,
+  onBulkEdit,
   onDelete,
   opcoes,
   canManage = true,
@@ -340,6 +347,7 @@ export const ComissionamentoTable: React.FC<Props> = ({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [bulkEditRecords, setBulkEditRecords] = useState<LancamentoEditavelEmLote[] | null>(null);
   const [openingReceiptKey, setOpeningReceiptKey] = useState<string | null>(null);
   const { toast } = useToast();
   const wrappedCellClass = 'whitespace-normal break-words leading-snug';
@@ -500,6 +508,27 @@ export const ComissionamentoTable: React.FC<Props> = ({
     } finally {
       setBulkUpdating(false);
     }
+  };
+
+  const openBulkEditor = () => {
+    const selected = sorted.filter(row => row.id && selectedIds.has(row.id));
+    if (selected.length > LIMITE_EDICAO_LOTE) {
+      toast({
+        variant: 'destructive',
+        title: 'Seleção acima do limite',
+        description: `Selecione até ${LIMITE_EDICAO_LOTE} lançamentos por edição.`,
+      });
+      return;
+    }
+    if (!selected.length || selected.length !== selectedIds.size || !selected.every(podeEditarLancamentoEmLote)) {
+      toast({
+        variant: 'destructive',
+        title: 'Seleção não disponível para edição em lote',
+        description: 'Selecione apenas lançamentos com status A PAGAR e sem rateio.',
+      });
+      return;
+    }
+    setBulkEditRecords(selected);
   };
 
   const openPaymentReceipt = async (
@@ -787,6 +816,17 @@ export const ComissionamentoTable: React.FC<Props> = ({
             <Button
               variant="outline"
               size="sm"
+              onClick={openBulkEditor}
+              disabled={selectedIds.size === 0 || bulkUpdating}
+            >
+              <Pencil className="mr-2 h-4 w-4" />
+              Editar selecionados ({selectedIds.size})
+            </Button>
+          )}
+          {canManage && selectionMode && (
+            <Button
+              variant="outline"
+              size="sm"
               onClick={markSelectedAsPaid}
               disabled={selectedIds.size === 0 || bulkUpdating}
             >
@@ -1049,6 +1089,21 @@ export const ComissionamentoTable: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      {canManage && bulkEditRecords && (
+        <ComissionamentoBulkEditDialog
+          records={bulkEditRecords}
+          opcoes={opcoes}
+          onSave={onBulkEdit}
+          onClose={() => setBulkEditRecords(null)}
+          onSaved={count => {
+            setBulkEditRecords(null);
+            setSelectedIds(new Set());
+            setSelectionMode(false);
+            toast({ title: 'Lançamentos atualizados', description: `${count} lançamento(s) alterado(s).` });
+          }}
+        />
+      )}
 
       {canManage && (
         <ComissionamentoEditDialog
