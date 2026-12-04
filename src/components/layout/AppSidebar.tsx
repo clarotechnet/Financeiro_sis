@@ -1,12 +1,12 @@
 import React from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-    Activity, DollarSign, Wallet, BarChart3, PieChart, Layers, Table as TableIcon, Coins, ChevronDown, Settings, FileBarChart, TrendingUp, Gift, Fuel, PackagePlus, Zap, ArrowLeftRight,
+    Activity, DollarSign, Wallet, BarChart3, PieChart, Layers, Table as TableIcon, Coins, ChevronDown, Settings, FileBarChart, TrendingUp, Gift, Fuel, PackagePlus, Zap, ArrowLeftRight, LogOut,
 } from 'lucide-react';
 import {
     Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
     SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton,
-    SidebarMenuSubItem, SidebarHeader, useSidebar,
+    SidebarMenuSubItem, SidebarHeader, SidebarFooter, useSidebar,
 } from '@/components/ui/sidebar';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { useAuth } from '@/contexts/useAuth';
@@ -24,7 +24,7 @@ const FOLHA_TABS: SubItem[] = [
     { id: 'kpis', label: 'KPIs', icon: BarChart3 },
     { id: 'charts', label: 'Gráficos', icon: PieChart },
     { id: 'frentes', label: 'Detalhe por centro de custo', icon: Layers },
-    { id: 'table', label: 'Dados Detalhados', icon: TableIcon },
+    { id: 'table', label: 'Salários', icon: TableIcon },
 ];
 
 const BENEFICIOS_TABS: SubItem[] = [
@@ -36,7 +36,8 @@ const BENEFICIOS_TABS: SubItem[] = [
 
 export const AppSidebar: React.FC = () => {
     const { pathname, search } = useLocation();
-    const { isAdmin, profile } = useAuth();
+    const navigate = useNavigate();
+    const { isAdmin, profile, signOut } = useAuth();
     const { state, isMobile, setOpenMobile } = useSidebar();
     const collapsed = !isMobile && state === 'collapsed';
 
@@ -44,7 +45,7 @@ export const AppSidebar: React.FC = () => {
         setOpenMobile(false);
     }, [pathname, search, setOpenMobile]);
 
-    const currentTab = new URLSearchParams(search).get('tab') || 'frentes';
+    const currentTab = new URLSearchParams(search).get('tab') || (pathname === '/folha-pagamento' ? 'kpis' : 'frentes');
     const isRh = profile?.role === ROLE_RH;
     const canAccessSettings = isAdmin || profile?.role === ROLE_RH || profile?.role === ROLE_FINANCE_ASSISTANT;
     const canViewFinancialReports = canAccessFinancialReports(profile?.role);
@@ -107,19 +108,19 @@ export const AppSidebar: React.FC = () => {
             }
         }}>
             <SidebarHeader className="border-b border-sidebar-border">
-                <div className="flex items-center gap-3 pl-2 pr-14 md:pr-2 py-3">
+                <div className={`flex items-center gap-3 ${collapsed ? 'justify-center py-2' : 'py-3 pl-2 pr-14 md:pr-2'}`}>
                     <div
-                        className="w-10 h-10 rounded-lg flex items-center justify-center overflow-hidden shadow-glow bg-background/40"
+                        className={`shrink-0 rounded-lg bg-white p-1 shadow-sm ${collapsed ? 'h-8 w-8' : 'h-10 w-10'}`}
                     >
                         <img
-                            src={`${import.meta.env.BASE_URL}LogoNovo.svg`}
-                            alt="TECHNET"
+                            src={`${import.meta.env.BASE_URL}assets/brands/technet-rings.svg`}
+                            alt={collapsed ? 'TechNET' : ''}
                             className="w-full h-full object-contain"
                         />
                     </div>
                     {!collapsed && (
                         <div>
-                            <div className="text-sm font-extrabold text-sidebar-foreground leading-tight tracking-wide"><strong>TECHNET</strong></div>
+                            <div className="text-sm font-extrabold text-sidebar-foreground leading-tight"><strong>TechNET</strong></div>
                             <div className="text-[11px] text-muted-foreground"><strong>Financeiro</strong></div>
                         </div>
                     )}
@@ -245,6 +246,40 @@ export const AppSidebar: React.FC = () => {
                     </SidebarGroupContent>
                 </SidebarGroup>
             </SidebarContent>
+            <SidebarFooter className="shrink-0 border-t border-sidebar-border bg-sidebar">
+                <svg aria-hidden="true" focusable="false" width={0} height={0} className="absolute">
+                    <defs>
+                        <filter id="claro-wordmark-ink" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+                            <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 .118  0 0 0 0 .118  0 -1.133 0 1.133 0" />
+                        </filter>
+                    </defs>
+                </svg>
+                <div className={`flex items-center py-1.5 ${collapsed ? 'justify-center' : 'px-2'}`}>
+                    <img
+                        src={`${import.meta.env.BASE_URL}assets/brands/claro-wordmark.png`}
+                        width={369}
+                        height={139}
+                        alt="Claro"
+                        className={`side-brand-claro brand-asset w-auto shrink-0 object-contain ${collapsed ? 'h-3 max-w-full' : 'h-[18px] max-w-[76px]'}`}
+                    />
+                </div>
+                <SidebarMenu>
+                    <SidebarMenuItem>
+                        <SidebarMenuButton
+                            tooltip="Sair do sistema"
+                            aria-label="Sair do sistema"
+                            className="min-h-9 border border-sidebar-border transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            onClick={async () => {
+                                await signOut();
+                                navigate('/login', { replace: true });
+                            }}
+                        >
+                            <LogOut className="h-4 w-4 shrink-0" />
+                            {!collapsed && <span>Sair do sistema</span>}
+                        </SidebarMenuButton>
+                    </SidebarMenuItem>
+                </SidebarMenu>
+            </SidebarFooter>
         </Sidebar>
     );
 };

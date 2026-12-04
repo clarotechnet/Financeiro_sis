@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { externalSupabase } from '@/integrations/supabase/externalClient';
 import { useAuth } from '@/contexts/useAuth';
+import { DECIMO_TERCEIRO_SOURCE } from '@/lib/folhaDecimoTerceiro';
 
 export interface NotificationItem {
   id: string;
@@ -22,13 +23,16 @@ export function useNotifications() {
   const [isLoading, setIsLoading] = useState(false);
   const [isMarkingSeen, setIsMarkingSeen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshId = useRef(0);
 
   const lastSeenAt = profile?.notifications_seen_at || null;
 
   const refresh = useCallback(async () => {
+    const requestId = ++refreshId.current;
     if (!user?.id || !profile?.approved) {
       setItems([]);
       setError(null);
+      setIsLoading(false);
       return;
     }
 
@@ -51,7 +55,7 @@ export function useNotifications() {
 
     setIsLoading(true);
     try {
-      const [paymentCount, payrollCount, pendingProfilesCount, pendingFinancialCount] = await Promise.all([
+      const [paymentCount, payrollCount, decimoCount, pendingProfilesCount, pendingFinancialCount] = await Promise.all([
         safeCount(
           externalSupabase
             .from('lancamentos_pix')
@@ -64,6 +68,7 @@ export function useNotifications() {
             .select('id', { count: 'exact', head: true })
             .gt('created_at', since)
         ),
+        safeCount(externalSupabase.from(DECIMO_TERCEIRO_SOURCE).select('id', { count: 'exact', head: true }).gt('created_at', since)),
         isAdmin
           ? safeCount(
               externalSupabase
@@ -98,6 +103,17 @@ export function useNotifications() {
           description: `${payrollCount} novo(s) registro(s) de folha desde a última visualização.`,
           count: payrollCount,
           href: '/folha-pagamento',
+          since,
+        });
+      }
+      if (decimoCount > 0) {
+        nextItems.push({
+          id: 'payroll-decimo-terceiro',
+          title: '13º salário',
+          description: `${decimoCount} novo(s) registro(s) desde a última visualização.`,
+          count: decimoCount,
+          href: '/folha-pagamento?tab=table&tipo=decimo-terceiro',
+          since,
         });
       }
 
@@ -111,12 +127,14 @@ export function useNotifications() {
         });
       }
 
-      setItems(nextItems);
-      setError(errors[0] || null);
+      if (requestId === refreshId.current) {
+        setItems(nextItems);
+        setError(errors[0] || null);
+      }
     } catch (err) {
-      setError(getErrorMessage(err, 'Não foi possível carregar as notificações.'));
+      if (requestId === refreshId.current) setError(getErrorMessage(err, 'Não foi possível carregar as notificações.'));
     } finally {
-      setIsLoading(false);
+      if (requestId === refreshId.current) setIsLoading(false);
     }
   }, [isAdmin, lastSeenAt, profile?.approved, user?.id]);
 
@@ -130,6 +148,7 @@ export function useNotifications() {
     window.addEventListener('technet:notifications-refresh', handleRefresh);
 
     return () => {
+      refreshId.current++;
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleRefresh);
       window.removeEventListener('technet:notifications-refresh', handleRefresh);
@@ -148,9 +167,10 @@ export function useNotifications() {
 
       if (updateError) throw updateError;
 
-      setItems([]);
+      refreshId.current++;
+      setIsLoading(false);
+      setItems(current => current.filter(item => !item.since));
       await refreshProfile();
-      window.dispatchEvent(new Event('technet:notifications-refresh'));
     } finally {
       setIsMarkingSeen(false);
     }

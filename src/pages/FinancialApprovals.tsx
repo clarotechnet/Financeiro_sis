@@ -18,6 +18,7 @@ const COLUMN_LABELS: Record<string, string> = {
   nome: 'Nome', cpf: 'CPF', data: 'Data', data_beneficio: 'Data', data_lancamento: 'Data',
   valor: 'Valor', salario_liquido: 'Salário líquido', favorecido: 'Favorecido', unidade_codigo: 'Unidade',
   setor_codigo: 'Setor', descricao: 'Descrição', tipo_beneficio: 'Tipo de benefício', placa: 'Placa',
+  unidade_nome: 'Nome da unidade', setor_nome: 'Nome do setor',
 };
 
 export default function FinancialApprovals() {

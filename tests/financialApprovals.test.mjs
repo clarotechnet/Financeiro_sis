@@ -14,8 +14,9 @@ test('RH cannot access monitoring or mutate approved financial records', () => {
 });
 
 test('all financial submission sources have explicit labels', () => {
-  assert.equal(Object.keys(FINANCIAL_SOURCES).length, 5);
+  assert.equal(Object.keys(FINANCIAL_SOURCES).length, 6);
   assert.equal(FINANCIAL_SOURCES.dados_financeiro, 'Folha de Pagamento');
+  assert.match(FINANCIAL_SOURCES.folha_decimo_terceiro, /13º Salário/);
   assert.match(FINANCIAL_SOURCES.beneficios_flash, /Flash/);
 });
 

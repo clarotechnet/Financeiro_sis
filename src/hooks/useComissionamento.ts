@@ -14,6 +14,7 @@ import {
 import { buildMonthlyDates, clampMonthlyOccurrences } from '@/utils/monthlyDates';
 import { removePaymentReceipt, uploadPaymentReceipt } from '@/lib/paymentReceipt';
 import { useFinancialSubmission } from '@/hooks/useFinancialSubmission';
+import { chaveRelatorioDecimoTerceiro, contaDecimoTerceiro, DECIMO_TERCEIRO_SOURCE } from '@/lib/folhaDecimoTerceiro';
 
 interface OpcoesData {
   cnpj: OpcaoSelect[];
@@ -865,14 +866,19 @@ export function useComissionamento() {
       };
     }
 
-    const resolvedRows = rows.map(row => ({
-      row,
-      importKey: `${row.report_id}:${row.row_number}`,
-      unidadeCodigo: unitByLookup.get(normalize(row.unidade_codigo))
-        || unitByLookup.get(normalize(row.unidade_nome)),
-      setorCodigo: costCenterByLookup.get(normalize(row.setor_codigo))
-        || costCenterByLookup.get(normalize(row.setor_nome)),
-    }));
+    const isDecimo = sources[0] === DECIMO_TERCEIRO_SOURCE;
+    const resolvedRows = rows.map(row => {
+      const unidadeCodigo = unitByLookup.get(normalize(row.unidade_codigo))
+        || unitByLookup.get(normalize(row.unidade_nome));
+      const setorCodigo = costCenterByLookup.get(normalize(row.setor_codigo))
+        || costCenterByLookup.get(normalize(row.setor_nome));
+      return {
+        row, unidadeCodigo, setorCodigo,
+        importKey: isDecimo && unidadeCodigo && setorCodigo
+          ? chaveRelatorioDecimoTerceiro(row.data_lancamento, unidadeCodigo, setorCodigo)
+          : `${row.report_id}:${row.row_number}`,
+      };
+    });
 
     const invalidRows = resolvedRows.filter(item => (
       !item.unidadeCodigo
@@ -896,7 +902,7 @@ export function useComissionamento() {
     ));
     const mappingByCostCenter = new Map<string, { planoContaId: string; contaCodigo: string }>();
 
-    if (sources[0] === 'folha_pagamento') {
+    if (sources[0] === 'folha_pagamento' || isDecimo) {
       for (const codeChunk of chunkArray(costCenterCodes, 500)) {
         const { data: mappings, error: mappingsError } = await externalSupabase
           .from('vw_folha_centro_custo_conta_mapeamentos')
@@ -926,6 +932,23 @@ export function useComissionamento() {
             `Sem mapeamento da Folha: ${code} - ${costCenterNameByCode.get(code) || code}.`
           )),
         };
+      }
+      if (isDecimo) {
+        for (const code of costCenterCodes) {
+          const folhaMapping = mappingByCostCenter.get(code)!;
+          const contaCodigo = contaDecimoTerceiro(folhaMapping.contaCodigo);
+          const conta = contaCodigo && opcoes.plano_contas.find(option => (
+            normalize(option.nome).startsWith(normalize(`${contaCodigo} -`))
+          ));
+          if (!conta || !contaCodigo) {
+            return {
+              inserted,
+              skipped: rows.length,
+              errors: [`Não foi possível definir a conta do 13º para o centro de custo ${code}. Confira o mapeamento da folha e as contas ativas.`],
+            };
+          }
+          mappingByCostCenter.set(code, { contaCodigo, planoContaId: conta.id });
+        }
       }
     } else if (sources[0] === 'beneficios_agregamento') {
       const contaAgregamento = opcoes.plano_contas.find(option => (
@@ -959,18 +982,35 @@ export function useComissionamento() {
     }
 
     const keys = resolvedRows.map(item => item.importKey);
-    const existingKeys = new Set<string>();
+    if (isDecimo && new Set(keys).size !== keys.length) {
+      return { inserted, skipped: rows.length, errors: ['O relatório do 13º tem grupos repetidos para a mesma data, unidade e centro de custo. Gere o relatório novamente.'] };
+    }
+    const existingKeys = new Map<string, { valor?: number; plano_conta_id?: string }>();
 
     for (const keyChunk of chunkArray(keys, 500)) {
       const { data: existing, error: existingError } = await externalSupabase
         .from('lancamentos_pix')
-        .select('relatorio_importacao_chave')
+        .select(isDecimo ? 'relatorio_importacao_chave,valor,plano_conta_id' : 'relatorio_importacao_chave')
         .in('relatorio_importacao_chave', keyChunk);
 
       if (existingError) throw existingError;
       (existing || []).forEach((item: any) => {
-        if (item.relatorio_importacao_chave) existingKeys.add(item.relatorio_importacao_chave);
+        if (item.relatorio_importacao_chave) existingKeys.set(item.relatorio_importacao_chave, item);
       });
+    }
+
+    if (isDecimo && resolvedRows.some(({ row, importKey, setorCodigo }) => {
+      const existing = existingKeys.get(importKey);
+      return existing && (
+        Number(existing.valor) !== row.valor
+        || existing.plano_conta_id !== mappingByCostCenter.get(setorCodigo!)?.planoContaId
+      );
+    })) {
+      return {
+        inserted,
+        skipped: rows.length,
+        errors: ['Já existe um lançamento do 13º com valor ou conta diferente para a mesma data, unidade e centro de custo. Confira o lançamento em Pagamentos antes de importar novamente.'],
+      };
     }
 
     const records = resolvedRows.flatMap(({ row, importKey, unidadeCodigo, setorCodigo }) => {
@@ -1009,7 +1049,7 @@ export function useComissionamento() {
       }];
     });
 
-    const payrollSummary = sources[0] === 'folha_pagamento'
+    const payrollSummary = sources[0] === 'folha_pagamento' || isDecimo
       ? {
         operational: { rows: 0, value: 0 },
         administrative: { rows: 0, value: 0 },

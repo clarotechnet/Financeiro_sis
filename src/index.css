@@ -931,6 +931,137 @@
   }
 
   /* ── Page Header (shared) ── */
+  .app-workspace {
+    --app-header-height: 4rem;
+  }
+
+  .app-header {
+    background-color: hsl(var(--surface));
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  @supports ((backdrop-filter: blur(16px)) or (-webkit-backdrop-filter: blur(16px))) {
+    .app-header[data-scrolled="true"] {
+      background-color: hsl(var(--surface) / 0.76);
+      backdrop-filter: blur(16px) saturate(115%);
+      -webkit-backdrop-filter: blur(16px) saturate(115%);
+      box-shadow: var(--shadow-sm);
+    }
+  }
+
+  .dark .app-main {
+    background-color: #000;
+  }
+
+  /* Keep the decoration below the sticky header without taking up space in the page. */
+  .app-brand-layer {
+    --brand-orbit-size: clamp(27.5rem, 56vw, 47.5rem);
+    position: sticky;
+    top: var(--app-header-height);
+    z-index: -1;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .app-brand-backdrop {
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--brand-orbit-size) * 0.65);
+    overflow: hidden;
+  }
+
+  .app-brand-orbits {
+    position: absolute;
+    top: calc(var(--brand-orbit-size) * -0.44);
+    right: 2%;
+    width: var(--brand-orbit-size);
+    aspect-ratio: 1;
+    background: radial-gradient(circle, rgb(227 6 19 / 0.08), transparent 70%);
+  }
+
+  .dark .app-brand-orbits {
+    background: radial-gradient(circle, #1e0608 0%, #0c0203 43%, transparent 70%);
+  }
+
+  .app-brand-orbit {
+    position: absolute;
+    border-radius: 50%;
+    animation: app-brand-rotate var(--brand-orbit-period, 74s) linear infinite;
+  }
+
+  .app-brand-orbit-outer {
+    inset: 0;
+    border: 1px dashed rgb(227 6 19 / 0.23);
+    border-left-color: rgb(227 6 19 / 0.35);
+  }
+
+  .dark .app-brand-orbit-outer {
+    border-color: #692127;
+    border-left-color: #9c252d;
+  }
+
+  .app-brand-orbit-inner {
+    --brand-orbit-period: 53s;
+    inset: 12%;
+    border: 1px solid rgb(227 6 19 / 0.18);
+    border-top-color: rgb(227 6 19 / 0.32);
+    border-right-color: rgb(227 6 19 / 0.25);
+    animation-direction: reverse;
+  }
+
+  .dark .app-brand-orbit-inner {
+    border-color: #49161b;
+    border-top-color: #a02b31;
+    border-right-color: #702028;
+  }
+
+  .app-brand-orbit-logo {
+    --brand-orbit-period: 38s;
+    inset: 44.7%;
+    opacity: 0.3;
+  }
+
+  .dark .app-brand-orbit-logo {
+    opacity: 0.56;
+  }
+
+  .app-brand-orbit-logo img {
+    position: absolute;
+    inset: 5%;
+    width: 90%;
+    height: 90%;
+  }
+
+  .app-brand-orbit-logo::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background-color: #d66363;
+  }
+
+  @keyframes app-brand-rotate {
+    to { transform: rotate(1turn); }
+  }
+
+  .side-brand-claro {
+    filter: url(#claro-wordmark-ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-header {
+      transition: none;
+    }
+
+    .app-brand-orbit {
+      animation: none;
+    }
+  }
+
   .page-header {
     background: hsl(var(--card) / 0.8);
     border-bottom: 1px solid hsl(var(--border));
@@ -961,6 +1092,19 @@
   }
 
   @media (max-width: 767px) {
+    .app-workspace {
+      --app-header-height: max(4rem, calc(3rem + 1px + env(safe-area-inset-top)));
+    }
+
+    .app-brand-layer {
+      --brand-orbit-size: min(22rem, 88vw);
+    }
+
+    .app-brand-orbits {
+      top: calc(var(--brand-orbit-size) * -0.36);
+      right: calc(var(--brand-orbit-size) * -0.35);
+    }
+
     .app-header {
       padding-top: env(safe-area-inset-top);
       padding-left: max(0.75rem, env(safe-area-inset-left));

@@ -14,9 +14,11 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import type { DadoFinanceiro } from '@/hooks/useFolhaPagamento';
+import type { DecimoTerceiroRegistro } from '@/lib/folhaDecimoTerceiro';
 
 interface Props {
-    data: DadoFinanceiro[];
+    data: (DadoFinanceiro | DecimoTerceiroRegistro)[];
+    isDecimo: boolean;
     canDelete: boolean;
     isDeleting: boolean;
     onDeleteSelected: (ids: string[]) => Promise<number>;
@@ -48,7 +50,7 @@ const DETAIL_FIELDS: { label: string; field: keyof DadoFinanceiro }[] = [
     { label: 'Líquido', field: 'salario_liquido' },
 ];
 
-export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDeleteSelected }) => {
+export const FolhaTable: React.FC<Props> = ({ data, isDecimo, canDelete, isDeleting, onDeleteSelected }) => {
     const { toast } = useToast();
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(0);
@@ -59,15 +61,16 @@ export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDel
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
         if (!q) return data;
+        const digits = q.replace(/\D/g, '');
         return data.filter(r =>
             (r.nome || '').toLowerCase().includes(q) ||
-            (r.cpf || '').includes(q.replace(/\D/g, '')) ||
-            (r.setor || '').toLowerCase().includes(q)
+            Boolean(digits && r.cpf?.includes(digits)) ||
+            (r.setor_nome || ('setor' in r ? r.setor : '') || '').toLowerCase().includes(q)
         );
     }, [data, search]);
 
     const totalLiquido = useMemo(
-        () => filtered.reduce((total, row) => total + (Number(row.salario_liquido) || 0), 0),
+        () => filtered.reduce((total, row) => total + (Number('valor' in row ? row.valor : row.salario_liquido) || 0), 0),
         [filtered],
     );
 
@@ -130,9 +133,9 @@ export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDel
         <div className="card" style={{ overflow: 'hidden' }}>
             <div className="flex flex-wrap justify-between items-center mb-4 gap-3">
                 <h3 className="text-lg font-bold text-foreground">
-                    Dados Detalhados <span className="text-sm text-muted-foreground font-normal">({filtered.length})</span>
+                    {isDecimo ? '13º salário' : 'Dados Detalhados'} <span className="text-sm text-muted-foreground font-normal">({filtered.length})</span>
                 </h3>
-                <div className="flex flex-wrap items-center justify-end gap-3">
+                <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-3">
                     {canDelete && (
                         <>
                             <Button
@@ -166,16 +169,17 @@ export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDel
                     )}
                     <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-right">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            L&iacute;quido dos registros
+                            {isDecimo ? 'Total do 13º' : 'Líquido dos registros'}
                         </p>
                         <p className="text-base font-extrabold text-emerald-500">{fmtMoney(totalLiquido)}</p>
                     </div>
                     <input
                         type="text"
-                        placeholder="Buscar CPF ..."
+                        aria-label="Buscar nome ou CPF"
+                        placeholder="Buscar nome ou CPF"
                         value={search}
                         onChange={e => { setSearch(e.target.value); setPage(0); }}
-                        className="bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground w-72"
+                        className="bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground w-72 max-w-full"
                     />
                 </div>
             </div>
@@ -196,8 +200,9 @@ export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDel
                             <th className="px-3 py-2 text-left whitespace-nowrap">Data</th>
                             <th className="px-3 py-2 text-left whitespace-nowrap">Nome</th>
                             <th className="px-3 py-2 text-left whitespace-nowrap">CPF</th>
+                            {isDecimo && <th className="px-3 py-2 text-left whitespace-nowrap">Unidade</th>}
                             <th className="px-3 py-2 text-left whitespace-nowrap">Setor</th>
-                            {DETAIL_FIELDS.map(item => (
+                            {isDecimo ? <th className="px-3 py-2 text-right whitespace-nowrap">Valor</th> : DETAIL_FIELDS.map(item => (
                                 <th key={item.field} className="px-3 py-2 text-right whitespace-nowrap">
                                     {item.label}
                                 </th>
@@ -219,8 +224,11 @@ export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDel
                                 <td className="px-3 py-2 whitespace-nowrap">{fmtDate(r.data)}</td>
                                 <td className="px-3 py-2 whitespace-nowrap">{r.nome}</td>
                                 <td className="px-3 py-2 whitespace-nowrap">{fmtCPF(r.cpf)}</td>
-                                <td className="px-3 py-2 whitespace-nowrap">{r.setor_nome || r.setor || '-'}</td>
-                                {DETAIL_FIELDS.map(item => {
+                                {isDecimo && <td className="px-3 py-2 whitespace-nowrap">{r.unidade_nome}</td>}
+                                <td className="px-3 py-2 whitespace-nowrap">{r.setor_nome || ('setor' in r ? r.setor : '') || '-'}</td>
+                                {'valor' in r ? (
+                                    <td className="px-3 py-2 text-right whitespace-nowrap font-bold">{fmtMoney(r.valor)}</td>
+                                ) : DETAIL_FIELDS.map(item => {
                                     const value = Number(r[item.field]) || 0;
                                     const valueClass = item.field === 'total_descontos'
                                         ? 'text-destructive'
@@ -240,8 +248,8 @@ export const FolhaTable: React.FC<Props> = ({ data, canDelete, isDeleting, onDel
                             </tr>
                         ))}
                         {pageData.length === 0 && (
-                            <tr><td colSpan={DETAIL_FIELDS.length + 4 + (canDelete && selectionMode ? 1 : 0)} className="px-3 py-8 text-center text-muted-foreground">
-                                Nenhum registro encontrado.
+                            <tr><td colSpan={(isDecimo ? 6 : DETAIL_FIELDS.length + 4) + (canDelete && selectionMode ? 1 : 0)} className="px-3 py-8 text-center text-muted-foreground">
+                                {isDecimo ? 'Nenhum registro de 13º salário para os filtros atuais.' : 'Nenhum registro encontrado.'}
                             </td></tr>
                         )}
                     </tbody>

@@ -1,7 +1,9 @@
 import * as XLSX from 'xlsx';
+import { DECIMO_TERCEIRO_SOURCE } from './folhaDecimoTerceiro.ts';
 
 export type OperationalReportSource =
   | 'folha_pagamento'
+  | typeof DECIMO_TERCEIRO_SOURCE
   | 'beneficios_combustivel'
   | 'beneficios_agregamento'
   | 'beneficios_flash';
@@ -32,6 +34,7 @@ export interface OperationalReportRow {
 
 const SOURCE_LABELS: Record<OperationalReportSource, string> = {
   folha_pagamento: 'Folha de Pagamento',
+  [DECIMO_TERCEIRO_SOURCE]: '13º SALÁRIO',
   beneficios_combustivel: 'Beneficio - Combustivel',
   beneficios_agregamento: 'Beneficio - Agregamento',
   beneficios_flash: 'Beneficio - Flash',

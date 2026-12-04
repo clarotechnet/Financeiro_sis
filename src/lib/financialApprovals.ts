@@ -1,6 +1,7 @@
 export const FINANCIAL_SOURCES = {
   lancamentos_pix: 'Pagamentos',
   dados_financeiro: 'Folha de Pagamento',
+  folha_decimo_terceiro: 'Folha de Pagamento - 13º Salário',
   beneficios_combustivel: 'Benefícios - Combustível',
   beneficios_agregamento: 'Benefícios - Agregamento',
   beneficios_flash: 'Benefícios - Flash',

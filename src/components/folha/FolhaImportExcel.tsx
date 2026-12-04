@@ -226,7 +226,7 @@ export const FolhaImportExcel: React.FC<Props> = ({ onImport }) => {
                 className="gap-1 border-primary/40 text-primary hover:bg-primary/10"
             >
                 <Upload className="w-4 h-4" />
-                Importar Excel
+                Importar folha normal
             </Button>
 
             <Dialog open={open} onOpenChange={handleOpenChange}>

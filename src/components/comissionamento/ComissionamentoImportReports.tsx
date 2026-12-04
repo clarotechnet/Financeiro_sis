@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchableSelect } from './SearchableSelect';
+import { DECIMO_TERCEIRO_CONTAS, DECIMO_TERCEIRO_SOURCE } from '@/lib/folhaDecimoTerceiro';
 import type { OperationalReportImportResult, OperationalReportImportRow, OpcaoSelect } from '@/types/comissionamento';
 
 interface Props {
@@ -84,7 +85,8 @@ export const ComissionamentoImportReports: React.FC<Props> = ({ contas, onImport
 
   const total = useMemo(() => rows.reduce((sum, row) => sum + row.valor, 0), [rows]);
   const reportSource = rows[0]?.source.trim().toLowerCase() || '';
-  const isPayrollReport = reportSource === 'folha_pagamento';
+  const isDecimoTerceiroReport = reportSource === DECIMO_TERCEIRO_SOURCE;
+  const isPayrollReport = reportSource === 'folha_pagamento' || isDecimoTerceiroReport;
   const isAgregamentoReport = reportSource === 'beneficios_agregamento';
 
   const reset = () => {
@@ -202,6 +204,8 @@ export const ComissionamentoImportReports: React.FC<Props> = ({ contas, onImport
             <DialogDescription>
               {importMode === 'agregamento' || isAgregamentoReport
                 ? 'A Conta Analitica sera definida automaticamente como 02-02-031 - AGREGAMENTO.'
+                : isDecimoTerceiroReport
+                ? `13º salário: ${DECIMO_TERCEIRO_CONTAS.operacional} para o operacional e ${DECIMO_TERCEIRO_CONTAS.administrativo} para o administrativo, pelo centro de custo.`
                 : isPayrollReport
                 ? 'Na Folha, a Conta Analitica sera definida automaticamente pelo Centro de Custo de cada linha.'
                 : 'Selecione o relatorio. Para Beneficios, informe tambem a Conta Analitica para entrada na DRE.'}
@@ -270,9 +274,9 @@ export const ComissionamentoImportReports: React.FC<Props> = ({ contas, onImport
       }}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>Detalhes da Importacao da Folha</DialogTitle>
+            <DialogTitle>{isDecimoTerceiroReport ? 'Importação do 13º salário' : 'Detalhes da Importacao da Folha'}</DialogTitle>
             <DialogDescription>
-              Resumo do salario liquido efetivamente gravado em Pagamentos.
+              {isDecimoTerceiroReport ? 'Resumo do 13º salário gravado em Pagamentos.' : 'Resumo do salario liquido efetivamente gravado em Pagamentos.'}
             </DialogDescription>
           </DialogHeader>
 

@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Calendar, LogOut, Sun, Moon, User, Settings, ChevronDown } from 'lucide-react';
+import { Calendar, LogOut, Sun, Moon, User, Settings, ChevronDown } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,14 +10,21 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAuth } from '@/contexts/useAuth';
 import { useTheme } from '@/contexts/ThemeContext';
-import { useNotifications } from '@/hooks/useNotifications';
+import { HeaderNotifications } from './HeaderNotifications';
 import { getProfileRoleLabel, ROLE_FINANCE_ASSISTANT, ROLE_RH } from '@/lib/profileRoles';
 
 export const AppHeader: React.FC = () => {
     const navigate = useNavigate();
     const { signOut, profile, isAdmin } = useAuth();
     const { theme, toggleTheme } = useTheme();
-    const { totalUnread } = useNotifications();
+    const [scrolled, setScrolled] = useState(false);
+
+    useEffect(() => {
+        const updateScrolled = () => setScrolled(window.scrollY > 8);
+        updateScrolled();
+        window.addEventListener('scroll', updateScrolled, { passive: true });
+        return () => window.removeEventListener('scroll', updateScrolled);
+    }, []);
 
     const currentDate = new Date().toLocaleDateString('pt-BR', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
@@ -34,7 +41,7 @@ export const AppHeader: React.FC = () => {
     const canAccessSettings = isAdmin || profile?.role === ROLE_RH || profile?.role === ROLE_FINANCE_ASSISTANT;
 
     return (
-        <header className="app-header min-h-16 border-b border-border bg-surface/80 backdrop-blur-xl sticky top-0 z-40 flex items-center px-3 md:px-4 gap-1 md:gap-3">
+        <header data-scrolled={scrolled} className="app-header sticky top-0 z-40 flex min-h-[var(--app-header-height)] items-center gap-1 border-b border-border px-3 md:gap-3 md:px-4">
             <SidebarTrigger className="text-foreground shrink-0" />
 
             <div className="min-w-0 ml-1 md:hidden">
@@ -53,20 +60,7 @@ export const AppHeader: React.FC = () => {
                 {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </Button>
 
-            <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => navigate('/perfil?tab=notif')}
-                title="Notificações"
-                className="relative"
-            >
-                <Bell className="w-4 h-4" />
-                {totalUnread > 0 && (
-                    <span className="absolute -right-1 -top-1 min-w-5 h-5 rounded-full bg-destructive px-1 text-[10px] font-bold leading-5 text-destructive-foreground">
-                        {totalUnread > 99 ? '99+' : totalUnread}
-                    </span>
-                )}
-            </Button>
+            <HeaderNotifications />
 
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
