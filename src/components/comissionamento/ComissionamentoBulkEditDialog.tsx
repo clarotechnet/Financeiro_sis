@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  parseValorEdicaoEmLote,
+  isPaidStatus, parseValorEdicaoEmLote,
   type AlteracoesLancamentosEmLote, type LancamentoEditavelEmLote,
 } from '@/lib/edicaoLoteLancamentos';
 import type { OpcaoSelect } from '@/types/comissionamento';
@@ -35,28 +35,31 @@ export function ComissionamentoBulkEditDialog({ records, opcoes, onSave, onClose
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const amount = parseValorEdicaoEmLote(amountText);
-  const invalidAmount = amount === null && amountText.trim() !== '';
+  const somenteConta = records.some(row => isPaidStatus(row.status_pag));
+  const amount = somenteConta ? null : parseValorEdicaoEmLote(amountText);
+  const invalidAmount = !somenteConta && amount === null && amountText.trim() !== '';
   const count = records.length;
   const oldTotal = records.reduce((sum, row) => sum + Math.round(Number(row.valor ?? 0) * 100), 0) / 100;
   const newTotal = amount === null ? null : Math.round(amount * 100) * count / 100;
-  const hasChanges = amount !== null || Object.values(fields).some(Boolean) || editDescription;
   const selections = [
     { key: 'unidade_codigo', label: 'Unidade / Cidade', options: opcoes.unidade },
     { key: 'setor_codigo', label: 'Centro de Custo', options: opcoes.centro_de_custo },
     { key: 'plano_conta_id', label: 'Conta Analítica', options: opcoes.plano_contas },
     { key: 'banco_codigo', label: 'Banco', options: opcoes.bancos },
   ] as const;
+  const editableSelections = selections.filter(field => !somenteConta || field.key === 'plano_conta_id');
+  const shouldEditDescription = !somenteConta && editDescription;
+  const hasChanges = amount !== null || editableSelections.some(({ key }) => Boolean(fields[key])) || shouldEditDescription;
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
     if (saving || !hasChanges || invalidAmount) return;
     const changes: AlteracoesLancamentosEmLote = {};
-    for (const { key } of selections) {
+    for (const { key } of editableSelections) {
       if (fields[key]) changes[key] = fields[key];
     }
     if (amount !== null) changes.valor = amount;
-    if (editDescription) changes.descricao = description.trim();
+    if (shouldEditDescription) changes.descricao = description.trim();
     setSaving(true);
     setError('');
     try {
@@ -77,12 +80,16 @@ export function ComissionamentoBulkEditDialog({ records, opcoes, onSave, onClose
       >
         <DialogHeader>
           <DialogTitle>Editar lançamentos em lote</DialogTitle>
-          <DialogDescription>As datas, o status e os comprovantes dos lançamentos serão mantidos.</DialogDescription>
+          <DialogDescription>
+            {somenteConta
+              ? 'A seleção inclui lançamentos pagos. Só a conta analítica será alterada.'
+              : 'As datas, o status e os comprovantes dos lançamentos serão mantidos.'}
+          </DialogDescription>
         </DialogHeader>
 
         <form className="min-w-0 space-y-4" onSubmit={handleSave}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="min-w-0 space-y-1">
+          <div className={somenteConta ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-2'}>
+            {!somenteConta && <div className="min-w-0 space-y-1">
               <Label htmlFor={`${prefix}-valor`}>Valor por lançamento</Label>
               <Input
                 id={`${prefix}-valor`}
@@ -95,20 +102,20 @@ export function ComissionamentoBulkEditDialog({ records, opcoes, onSave, onClose
                 disabled={saving}
               />
               {invalidAmount && <p id={`${prefix}-valor-invalido`} className="text-xs text-destructive">Informe um valor positivo, como 1.500,00.</p>}
-            </div>
-            {selections.map(({ key, label, options }) => (
+            </div>}
+            {editableSelections.map(({ key, label, options }) => (
               <SearchableSelect
                 key={key}
                 label={label}
                 options={options}
                 value={fields[key]}
                 onChange={value => setFields(current => ({ ...current, [key]: value }))}
-                required={false}
-                placeholder="Manter atual"
+                required={somenteConta}
+                placeholder={somenteConta ? 'Selecione a nova conta' : 'Manter atual'}
                 disabled={saving}
               />
             ))}
-            <div className="flex items-center gap-2 self-end py-2">
+            {!somenteConta && <div className="flex items-center gap-2 self-end py-2">
               <Checkbox
                 id={`${prefix}-alterar-observacao`}
                 checked={editDescription}
@@ -116,9 +123,9 @@ export function ComissionamentoBulkEditDialog({ records, opcoes, onSave, onClose
                 disabled={saving}
               />
               <Label htmlFor={`${prefix}-alterar-observacao`}>Alterar observação</Label>
-            </div>
+            </div>}
           </div>
-          {editDescription && (
+          {shouldEditDescription && (
             <div className="space-y-1">
               <Label htmlFor={`${prefix}-observacao`}>Nova observação</Label>
               <Textarea
@@ -147,7 +154,7 @@ export function ComissionamentoBulkEditDialog({ records, opcoes, onSave, onClose
                   <tr>
                     <th className="px-3 py-2" scope="col">Data / Parcela</th>
                     <th className="px-3 py-2" scope="col">Favorecido</th>
-                    <th className="px-3 py-2" scope="col">Unidade</th>
+                    <th className="px-3 py-2" scope="col">{somenteConta ? 'Conta atual' : 'Unidade'}</th>
                     <th className="whitespace-nowrap px-3 py-2 text-right" scope="col">Valor atual</th>
                   </tr>
                 </thead>
@@ -159,9 +166,13 @@ export function ComissionamentoBulkEditDialog({ records, opcoes, onSave, onClose
                         {row.parcela_numero && row.parcela_total && (
                           <span className="block text-muted-foreground">Parcela {row.parcela_numero}/{row.parcela_total}</span>
                         )}
+                        {somenteConta && <span className="block text-muted-foreground">{isPaidStatus(row.status_pag) ? 'Pago' : 'A pagar'}</span>}
                       </td>
-                      <td className="min-w-24 break-words px-3 py-2">{row.favorecido || row.nome}</td>
-                      <td className="min-w-20 break-words px-3 py-2">{row.unidade || '-'}</td>
+                      <td className="min-w-24 break-words px-3 py-2">
+                        {row.favorecido || row.nome}
+                        {somenteConta && row.unidade && <span className="block text-muted-foreground">{row.unidade}</span>}
+                      </td>
+                      <td className="min-w-20 break-words px-3 py-2">{(somenteConta ? row.conta_analitica : row.unidade) || '-'}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{money.format(row.valor ?? 0)}</td>
                     </tr>
                   ))}

@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { OpcaoSelect } from '@/types/comissionamento';
 
 interface SearchableSelectProps {
@@ -26,53 +27,53 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
   const id = useId();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const ref = useRef<HTMLDivElement>(null);
   const selectedOption = options.find(option => option.id === value);
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setSearch('');
+  };
 
-  useEffect(() => {
-    if (!open) setSearch('');
-  }, [open]);
+  const select = (id: string) => {
+    onChange(id);
+    changeOpen(false);
+  };
 
   const filteredOptions = options.filter(option =>
     option.nome.toLowerCase().includes(search.trim().toLowerCase())
   );
 
   return (
-    <div className={`space-y-1 relative ${open ? 'z-50' : 'z-auto'}`} ref={ref}>
+    <div className="min-w-0 space-y-1">
       <Label htmlFor={id} className="text-sm font-medium">{label} {required && '*'}</Label>
-      <button
-        id={id}
-        type="button"
-        disabled={disabled}
-        aria-expanded={open}
-        className={`w-full bg-card border rounded-lg px-3 py-2 text-left text-sm text-foreground flex items-center justify-between gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${open ? 'border-primary' : 'border-border'}`}
-        onClick={() => {
-          if (!disabled) setOpen(prev => !prev);
-        }}
-      >
-        <span className={selectedOption ? 'truncate' : 'text-muted-foreground truncate'}>
-          {selectedOption?.nome || placeholder}
-        </span>
-        <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+      <Popover modal open={open} onOpenChange={changeOpen}>
+        <PopoverTrigger asChild>
+          <button
+            id={id}
+            type="button"
+            disabled={disabled}
+            className={`w-full bg-card border rounded-lg px-3 py-2 text-left text-sm text-foreground flex items-center justify-between gap-2 disabled:cursor-not-allowed disabled:opacity-60 ${open ? 'border-primary' : 'border-border'}`}
+          >
+            <span className={selectedOption ? 'truncate' : 'text-muted-foreground truncate'}>
+              {selectedOption?.nome || placeholder}
+            </span>
+            <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+        </PopoverTrigger>
 
-      {open && (
-        <div className="absolute left-0 right-0 top-full mt-1 rounded-lg border border-border bg-popover shadow-lg overflow-hidden">
-          <div className="relative border-b border-border">
+        <PopoverContent
+          align="start"
+          collisionPadding={8}
+          aria-label={`Opções de ${label}`}
+          className="z-[60] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] max-w-[var(--radix-popover-content-available-width)] flex-col overflow-hidden p-0"
+        >
+          <div className="relative shrink-0 border-b border-border">
             <Input
+              aria-label={`Buscar em ${label}`}
               className="h-9 rounded-none border-0 pr-9 focus-visible:ring-0 focus-visible:ring-offset-0"
               placeholder="Buscar..."
               value={search}
               onChange={event => setSearch(event.target.value)}
-              autoFocus
             />
             {search && (
               <button
@@ -86,16 +87,12 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             )}
           </div>
 
-          <div className="max-h-56 overflow-y-auto py-1">
+          <div className="min-h-0 max-h-56 overflow-y-auto overscroll-contain py-1">
             {selectedOption && (
               <button
                 type="button"
                 className="w-full px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent flex items-center gap-2"
-                onClick={() => {
-                  onChange('');
-                  setOpen(false);
-                  setSearch('');
-                }}
+                onClick={() => select('')}
               >
                 <X className="w-4 h-4" />
                 Limpar seleção
@@ -107,14 +104,10 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                 key={option.id}
                 type="button"
                 className="w-full px-3 py-2 text-left text-sm hover:bg-accent flex items-center gap-2"
-                onClick={() => {
-                  onChange(option.id);
-                  setOpen(false);
-                  setSearch('');
-                }}
+                onClick={() => select(option.id)}
               >
-                <span className={`h-4 w-4 rounded border border-border ${value === option.id ? 'bg-primary border-primary' : ''}`} />
-                <span>{option.nome}</span>
+                <span className={`h-4 w-4 shrink-0 rounded border border-border ${value === option.id ? 'bg-primary border-primary' : ''}`} aria-hidden="true" />
+                <span className="min-w-0 break-words">{option.nome}</span>
               </button>
             ))}
 
@@ -122,8 +115,8 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               <div className="px-3 py-2 text-sm text-muted-foreground">Nenhum resultado</div>
             )}
           </div>
-        </div>
-      )}
+        </PopoverContent>
+      </Popover>
     </div>
   );
 };

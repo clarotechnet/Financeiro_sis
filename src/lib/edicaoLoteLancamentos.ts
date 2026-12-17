@@ -13,8 +13,13 @@ export interface AlteracoesLancamentosEmLote {
   descricao?: string;
 }
 
-export const podeEditarLancamentoEmLote = (row: LancamentoPix): row is LancamentoEditavelEmLote =>
-  Boolean(row.id && row.updated_at && !row.rateio_lote_id && row.status_pag?.trim().toUpperCase() === 'A PAGAR');
+export const isPaidStatus = (status: string | null | undefined) =>
+  status?.trim().toUpperCase() === 'PAGO';
+
+export const podeEditarLancamentoEmLote = (row: LancamentoPix): row is LancamentoEditavelEmLote => {
+  const status = row.status_pag?.trim().toUpperCase();
+  return Boolean(row.id && row.updated_at && !row.rateio_lote_id && (status === 'A PAGAR' || status === 'PAGO'));
+};
 
 export const parseValorEdicaoEmLote = (value: string): number | null => {
   const text = value.replace(/^\s*R\$/i, '').trim();

@@ -6,7 +6,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { createPaymentReceiptUrl } from '@/lib/paymentReceipt';
 import {
-  LIMITE_EDICAO_LOTE, podeEditarLancamentoEmLote,
+  isPaidStatus, LIMITE_EDICAO_LOTE, podeEditarLancamentoEmLote,
   type AlteracoesLancamentosEmLote, type LancamentoEditavelEmLote,
 } from '@/lib/edicaoLoteLancamentos';
 import {
@@ -317,8 +317,13 @@ type RateioTableRow =
   | { kind: 'rateio-summary'; key: string; loteId: string; record: LancamentoPix; items: LancamentoPix[]; total: number }
   | { kind: 'rateio-item'; key: string; record: LancamentoPix; index: number };
 
-const isPaidStatus = (status: string | null | undefined) =>
-  (status || '').toUpperCase() === 'PAGO';
+const getSelectableId = (row: LancamentoPix) =>
+  row.id && (!isPaidStatus(row.status_pag) || podeEditarLancamentoEmLote(row)) ? row.id : null;
+
+const getSelectableIds = (tableRow: RateioTableRow) =>
+  (tableRow.kind === 'rateio-summary' ? tableRow.items : [tableRow.record])
+    .map(getSelectableId)
+    .filter((id): id is string => id !== null);
 
 export const ComissionamentoTable: React.FC<Props> = ({
   data,
@@ -415,16 +420,11 @@ export const ComissionamentoTable: React.FC<Props> = ({
   const totalPages = Math.max(1, Math.ceil(tableRows.length / PAGE_SIZE));
   const pageData = tableRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
-  const getSelectableIds = (tableRow: RateioTableRow) => {
-    if (tableRow.kind === 'rateio-summary') {
-      return tableRow.items
-        .filter(item => item.id && !isPaidStatus(item.status_pag))
-        .map(item => item.id as string);
-    }
-
-    const id = tableRow.record.id;
-    return id && !isPaidStatus(tableRow.record.status_pag) ? [id] : [];
-  };
+  const selectedRows = useMemo(
+    () => sorted.filter(row => row.id && selectedIds.has(row.id)),
+    [sorted, selectedIds],
+  );
+  const selectedUnpaidIds = selectedRows.flatMap(row => row.id && !isPaidStatus(row.status_pag) ? [row.id] : []);
 
   const pageSelectableIds = useMemo(
     () => pageData.flatMap(getSelectableIds),
@@ -447,11 +447,7 @@ export const ComissionamentoTable: React.FC<Props> = ({
   }, [data]);
 
   useEffect(() => {
-    const validIds = new Set(
-      data
-        .filter(row => row.id && !isPaidStatus(row.status_pag))
-        .map(row => row.id as string)
-    );
+    const validIds = new Set(data.map(getSelectableId).filter((id): id is string => id !== null));
 
     setSelectedIds(current => {
       const next = new Set([...current].filter(id => validIds.has(id)));
@@ -493,7 +489,7 @@ export const ComissionamentoTable: React.FC<Props> = ({
   };
 
   const markSelectedAsPaid = async () => {
-    const ids = [...selectedIds];
+    const ids = selectedUnpaidIds;
     if (ids.length === 0 || bulkUpdating) return;
 
     setBulkUpdating(true);
@@ -511,8 +507,7 @@ export const ComissionamentoTable: React.FC<Props> = ({
   };
 
   const openBulkEditor = () => {
-    const selected = sorted.filter(row => row.id && selectedIds.has(row.id));
-    if (selected.length > LIMITE_EDICAO_LOTE) {
+    if (selectedRows.length > LIMITE_EDICAO_LOTE) {
       toast({
         variant: 'destructive',
         title: 'Seleção acima do limite',
@@ -520,15 +515,15 @@ export const ComissionamentoTable: React.FC<Props> = ({
       });
       return;
     }
-    if (!selected.length || selected.length !== selectedIds.size || !selected.every(podeEditarLancamentoEmLote)) {
+    if (!selectedRows.length || selectedRows.length !== selectedIds.size || !selectedRows.every(podeEditarLancamentoEmLote)) {
       toast({
         variant: 'destructive',
         title: 'Seleção não disponível para edição em lote',
-        description: 'Selecione apenas lançamentos com status A PAGAR e sem rateio.',
+        description: 'Selecione lançamentos com status A PAGAR ou PAGO, sem rateio.',
       });
       return;
     }
-    setBulkEditRecords(selected);
+    setBulkEditRecords(selectedRows);
   };
 
   const openPaymentReceipt = async (
@@ -817,10 +812,10 @@ export const ComissionamentoTable: React.FC<Props> = ({
               variant="outline"
               size="sm"
               onClick={openBulkEditor}
-              disabled={selectedIds.size === 0 || bulkUpdating}
+              disabled={selectedRows.length === 0 || bulkUpdating}
             >
               <Pencil className="mr-2 h-4 w-4" />
-              Editar selecionados ({selectedIds.size})
+              Editar selecionados ({selectedRows.length})
             </Button>
           )}
           {canManage && selectionMode && (
@@ -828,10 +823,10 @@ export const ComissionamentoTable: React.FC<Props> = ({
               variant="outline"
               size="sm"
               onClick={markSelectedAsPaid}
-              disabled={selectedIds.size === 0 || bulkUpdating}
+              disabled={selectedUnpaidIds.length === 0 || bulkUpdating}
             >
               <CheckCircle2 className="w-4 h-4 mr-2" />
-              {bulkUpdating ? 'Atualizando...' : `Marcar como PAGO (${selectedIds.size})`}
+              {bulkUpdating ? 'Atualizando...' : `Marcar como PAGO (${selectedUnpaidIds.length})`}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => setColumnDialogOpen(true)}>
@@ -1015,7 +1010,7 @@ export const ComissionamentoTable: React.FC<Props> = ({
                           checked={isSelected}
                           disabled={selectableIds.length === 0 || bulkUpdating}
                           onCheckedChange={checked => toggleSelectedIds(selectableIds, checked === true)}
-                          aria-label="Selecionar lançamento pendente"
+                          aria-label={isPaidStatus(row.status_pag) ? 'Selecionar lançamento pago' : 'Selecionar lançamento pendente'}
                         />
                       </td>
                     )}
