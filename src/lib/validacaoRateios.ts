@@ -19,6 +19,35 @@ export const centsFromDigits = (raw: string): number => {
   return digits ? parseInt(digits, 10) : 0;
 };
 
+type CamposEdicaoLancamento = Partial<Pick<RateioCampos,
+  'unidade_id' | 'centro_de_custo_id' | 'plano_conta_id' | 'favorecido'
+> & { data_lancamento: string; nome: string }>;
+
+export const validarCamposEdicaoLancamento = (
+  form: CamposEdicaoLancamento,
+  valorDigits: string,
+  usarRateio: boolean,
+): string[] => {
+  const mensagens: string[] = [];
+
+  if (!form.data_lancamento) mensagens.push('Data para pagamento não preenchida');
+  if (!form.nome?.trim()) mensagens.push('Nome do lançador não preenchido');
+  if (!form.favorecido?.trim()) mensagens.push(usarRateio
+    ? 'Favorecido Geral não preenchido'
+    : 'Favorecido não preenchido');
+
+  // With splits enabled, their validator already checks the total and allocations.
+  if (!usarRateio) {
+    if (!form.unidade_id) mensagens.push('Unidade/cidade não selecionada');
+    if (!form.centro_de_custo_id) mensagens.push('Centro de Custo não selecionado');
+    if (!form.plano_conta_id) mensagens.push('Conta Analítica não selecionada');
+    if (!extractDigits(valorDigits)) mensagens.push('Valor não preenchido');
+    else if (!(centsFromDigits(valorDigits) > 0)) mensagens.push('Valor zerado');
+  }
+
+  return mensagens;
+};
+
 export const validarRateios = (rateios: readonly RateioCampos[], valorTotalCents: number) => {
   const pendencias: PendenciaRateio[] = [];
   const errosGerais: string[] = [];

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validarRateios } from '../src/lib/validacaoRateios.ts';
+import { validarCamposEdicaoLancamento, validarRateios } from '../src/lib/validacaoRateios.ts';
 
 const rateio = {
   unidade_id: '1',
@@ -10,6 +10,48 @@ const rateio = {
   status_pag: 'A PAGAR',
   valor: '15000',
 };
+
+const lancamento = {
+  ...rateio,
+  data_lancamento: '2026-12-30',
+  nome: 'Usuario teste',
+};
+
+test('identifies the exact missing fields of a regular payment being edited', () => {
+  assert.deepEqual(validarCamposEdicaoLancamento(lancamento, '100000', false), []);
+  assert.deepEqual(validarCamposEdicaoLancamento({
+    ...lancamento,
+    data_lancamento: '',
+    nome: ' ',
+    favorecido: '',
+    unidade_id: '',
+    centro_de_custo_id: '',
+    plano_conta_id: '',
+  }, '', false), [
+    'Data para pagamento não preenchida',
+    'Nome do lançador não preenchido',
+    'Favorecido não preenchido',
+    'Unidade/cidade não selecionada',
+    'Centro de Custo não selecionado',
+    'Conta Analítica não selecionada',
+    'Valor não preenchido',
+  ]);
+  assert.deepEqual(validarCamposEdicaoLancamento(lancamento, '000', false), ['Valor zerado']);
+});
+
+test('keeps general payment fields separate from individual allocations during editing', () => {
+  const withSplits = {
+    ...lancamento,
+    unidade_id: '',
+    centro_de_custo_id: '',
+    plano_conta_id: '',
+  };
+  assert.deepEqual(validarCamposEdicaoLancamento(withSplits, '30000', true), []);
+  assert.deepEqual(validarCamposEdicaoLancamento({ ...withSplits, favorecido: '' }, '', true), [
+    'Favorecido Geral não preenchido',
+  ]);
+  assert.equal(validarRateios([rateio, { ...rateio, valor: '15000' }], 30000).valido, true);
+});
 
 test('accepts complete allocations whose sum matches the total in cents', () => {
   const result = validarRateios([rateio, { ...rateio, valor: '5025', status_pag: 'PAGO' }], 20025);

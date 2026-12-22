@@ -1,14 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { CheckCircle, Copy, Loader2, Minus, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, Copy, Loader2, Minus, Plus, Trash2 } from 'lucide-react';
 import { LancamentoPix, OpcaoSelect } from '@/types/comissionamento';
 import { SearchableSelect } from './SearchableSelect';
 import { PaymentReceiptField } from './PaymentReceiptField';
-import { RateioValidationSummary } from './RateioValidationSummary';
-import { centsFromDigits, extractDigits, validarRateios } from '@/lib/validacaoRateios';
+import { LancamentoValidationSummary } from './LancamentoValidationSummary';
+import { centsFromDigits, extractDigits, validarCamposEdicaoLancamento, validarRateios } from '@/lib/validacaoRateios';
 import type { RateioCampos } from '@/lib/validacaoRateios';
 import {
   addMonthsPreservingDay,
@@ -107,6 +107,7 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
   const [successMsg, setSuccessMsg] = useState('');
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const resumoPendenciasRef = useRef<HTMLDivElement>(null);
 
   const existingRateio = Boolean(record?.rateio_lote_id);
   const existingInstallment = Boolean(
@@ -241,6 +242,8 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
   const valorTotalCents = centsFromDigits(valorDigits);
   const validacaoRateios = validarRateios(rateios, valorTotalCents);
   const { somaRateioCents, diferencaRateioCents } = validacaoRateios;
+  const errosLancamento = validarCamposEdicaoLancamento(form, valorDigits, usarRateio);
+  const temPendencias = errosLancamento.length > 0 || (usarRateio && !validacaoRateios.valido);
   const quantidadeFinal = usarMultiplasDespesas
     ? clampMonthlyOccurrences(quantidadeDespesas)
     : 1;
@@ -252,18 +255,16 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
     return year && month && day ? `${day}/${month}/${year}` : value;
   };
 
+  const mostrarPendencias = () => {
+    resumoPendenciasRef.current?.focus({ preventScroll: true });
+    resumoPendenciasRef.current?.scrollIntoView({ block: 'start' });
+  };
+
   const handleSave = async () => {
     if (!record?.id) return;
-    if (!form.data_lancamento || !form.nome?.trim() || !form.favorecido?.trim() || valorTotalCents <= 0) {
-      setError('Preencha Data, Nome do Lançador, Favorecido e Valor.');
-      return;
-    }
-    if (!usarRateio && (!form.unidade_id || !form.centro_de_custo_id || !form.plano_conta_id)) {
-      setError('Preencha Unidade, Centro de Custo e Conta Analítica.');
-      return;
-    }
-    if (usarRateio && !validacaoRateios.valido) {
+    if (temPendencias) {
       setError('');
+      mostrarPendencias();
       return;
     }
 
@@ -385,7 +386,8 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
                 <Label className="text-sm font-medium">Valor Geral *</Label>
                 <Input
                   inputMode="decimal"
-                  value={formatCurrency(valorDigits)}
+                  placeholder="R$ 0,00"
+                  value={valorDigits ? formatCurrency(valorDigits) : ''}
                   onChange={event => setValorDigits(extractDigits(event.target.value))}
                 />
               </div>
@@ -612,6 +614,18 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
                         <Plus className="mr-2 h-4 w-4" />
                         Adicionar rateio
                       </Button>
+                      {!validacaoRateios.valido && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={mostrarPendencias}
+                        >
+                          <AlertCircle className="h-4 w-4" />
+                          Ver pendências dos rateios
+                        </Button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -631,7 +645,11 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
               />
             </div>
 
-            {usarRateio && <RateioValidationSummary validacao={validacaoRateios} />}
+            <LancamentoValidationSummary
+              ref={resumoPendenciasRef}
+              errosLancamento={errosLancamento}
+              validacaoRateios={usarRateio ? validacaoRateios : undefined}
+            />
             {error && <p className="text-sm text-destructive">{error}</p>}
 
             <DialogFooter className="flex w-full gap-2 sm:justify-between sm:gap-2">

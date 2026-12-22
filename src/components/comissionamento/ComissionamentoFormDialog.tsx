@@ -10,7 +10,7 @@ import { ROLE_RH } from '@/lib/profileRoles';
 import { externalSupabase } from '@/integrations/supabase/externalClient';
 import { SearchableSelect } from './SearchableSelect';
 import { PaymentReceiptField } from './PaymentReceiptField';
-import { RateioValidationSummary } from './RateioValidationSummary';
+import { LancamentoValidationSummary } from './LancamentoValidationSummary';
 import { centsFromDigits, extractDigits, validarRateios } from '@/lib/validacaoRateios';
 import type { RateioCampos } from '@/lib/validacaoRateios';
 import {
@@ -1019,7 +1019,7 @@ export const ComissionamentoFormDialog: React.FC<Props> = ({
               />
             </div>
 
-            {usarRateio && <RateioValidationSummary validacao={validacaoRateios} />}
+            {usarRateio && <LancamentoValidationSummary validacaoRateios={validacaoRateios} />}
             {error && <p className="text-sm text-destructive">{error}</p>}
 
             <DialogFooter className="flex gap-2 sm:gap-2">
