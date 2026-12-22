@@ -7,6 +7,9 @@ import { CheckCircle, Copy, Loader2, Minus, Plus, Trash2 } from 'lucide-react';
 import { LancamentoPix, OpcaoSelect } from '@/types/comissionamento';
 import { SearchableSelect } from './SearchableSelect';
 import { PaymentReceiptField } from './PaymentReceiptField';
+import { RateioValidationSummary } from './RateioValidationSummary';
+import { centsFromDigits, extractDigits, validarRateios } from '@/lib/validacaoRateios';
+import type { RateioCampos } from '@/lib/validacaoRateios';
 import {
   addMonthsPreservingDay,
   clampMonthlyOccurrences,
@@ -32,15 +35,7 @@ interface Props {
   opcoes: OpcoesData;
 }
 
-type RateioState = {
-  id: string;
-  unidade_id: string;
-  centro_de_custo_id: string;
-  plano_conta_id: string;
-  favorecido: string;
-  status_pag: string;
-  valor: string;
-};
+type RateioState = RateioCampos & { id: string };
 
 const STATUS_OPTIONS: OpcaoSelect[] = [
   { id: 'A PAGAR', nome: 'A PAGAR' },
@@ -64,13 +59,6 @@ const findIdByName = (options: OpcaoSelect[], name: string | null): string => {
       || normalizedOption === normalizedTarget
       || normalizedOption.endsWith(normalizedTarget);
   })?.id || '';
-};
-
-const extractDigits = (value: string) => value.replace(/\D/g, '');
-
-const centsFromDigits = (value: string) => {
-  const digits = extractDigits(value);
-  return digits ? Number.parseInt(digits, 10) : 0;
 };
 
 const digitsFromNumber = (value: number | null | undefined) =>
@@ -251,16 +239,8 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
   };
 
   const valorTotalCents = centsFromDigits(valorDigits);
-  const somaRateioCents = rateios.reduce((sum, rateio) => sum + centsFromDigits(rateio.valor), 0);
-  const diferencaRateioCents = valorTotalCents - somaRateioCents;
-  const rateiosValidos = rateios.length > 0 && rateios.every(rateio =>
-    rateio.unidade_id
-    && rateio.centro_de_custo_id
-    && rateio.plano_conta_id
-    && rateio.favorecido.trim()
-    && rateio.status_pag
-    && centsFromDigits(rateio.valor) > 0
-  );
+  const validacaoRateios = validarRateios(rateios, valorTotalCents);
+  const { somaRateioCents, diferencaRateioCents } = validacaoRateios;
   const quantidadeFinal = usarMultiplasDespesas
     ? clampMonthlyOccurrences(quantidadeDespesas)
     : 1;
@@ -282,8 +262,8 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
       setError('Preencha Unidade, Centro de Custo e Conta Analítica.');
       return;
     }
-    if (usarRateio && (!rateiosValidos || diferencaRateioCents !== 0)) {
-      setError('Verifique os rateios: preencha todas as linhas e deixe a diferença em R$ 0,00.');
+    if (usarRateio && !validacaoRateios.valido) {
+      setError('');
       return;
     }
 
@@ -561,12 +541,13 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
 
                     <div className="space-y-3">
                       {rateios.map((rateio, index) => (
-                        <div
+                        <fieldset
                           key={rateio.id}
-                          className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-2 xl:grid-cols-4"
+                          className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-border bg-card p-3 md:grid-cols-2 xl:grid-cols-4"
                         >
+                          <legend className="px-1 text-sm font-semibold">Rateio {index + 1}</legend>
                           <SearchableSelect
-                            label={`Unidade ${index + 1}`}
+                            label="Unidade"
                             value={rateio.unidade_id}
                             onChange={value => updateRateio(rateio.id, 'unidade_id', value)}
                             options={opcoes.unidade}
@@ -603,7 +584,8 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
                             <Input
                               className="min-w-0"
                               inputMode="decimal"
-                              value={formatCurrency(rateio.valor)}
+                              placeholder="R$ 0,00"
+                              value={rateio.valor ? formatCurrency(rateio.valor) : ''}
                               onChange={event => updateRateio(rateio.id, 'valor', extractDigits(event.target.value))}
                             />
                           </div>
@@ -616,11 +598,12 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
                               onClick={() => removeRateio(rateio.id)}
                               disabled={rateios.length <= 1}
                               title="Remover rateio"
+                              aria-label={`Remover rateio ${index + 1}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
-                        </div>
+                        </fieldset>
                       ))}
                     </div>
 
@@ -629,11 +612,6 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
                         <Plus className="mr-2 h-4 w-4" />
                         Adicionar rateio
                       </Button>
-                      {diferencaRateioCents !== 0 && (
-                        <p className="text-sm font-medium text-destructive">
-                          A soma precisa ser igual ao Valor Geral para salvar.
-                        </p>
-                      )}
                     </div>
                   </div>
                 )}
@@ -653,6 +631,7 @@ export const ComissionamentoEditDialog: React.FC<Props> = ({
               />
             </div>
 
+            {usarRateio && <RateioValidationSummary validacao={validacaoRateios} />}
             {error && <p className="text-sm text-destructive">{error}</p>}
 
             <DialogFooter className="flex w-full gap-2 sm:justify-between sm:gap-2">
