@@ -108,3 +108,8 @@ export interface ReceitaRateioPayload {
   plano_conta_id: string;
   valor: number;
 }
+
+export interface ReceitaExclusaoRegistro {
+  id: string;
+  updated_at: string;
+}

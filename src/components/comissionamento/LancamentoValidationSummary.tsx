@@ -1,18 +1,28 @@
 import { forwardRef } from 'react';
 import { AlertCircle } from 'lucide-react';
-import type { validarRateios } from '@/lib/validacaoRateios';
+
+type ValidacaoLinhas = {
+  valido: boolean;
+  pendencias: readonly { numero: number; mensagens: readonly string[] }[];
+  errosGerais: readonly string[];
+};
 
 interface Props {
-  validacaoRateios?: ReturnType<typeof validarRateios>;
+  validacaoRateios?: ValidacaoLinhas;
+  validacaoDeducoes?: ValidacaoLinhas;
   errosLancamento?: readonly string[];
 }
 
 export const LancamentoValidationSummary = forwardRef<HTMLDivElement, Props>(({
   validacaoRateios,
+  validacaoDeducoes,
   errosLancamento = [],
 }, ref) => {
-  const temPendenciasRateios = Boolean(validacaoRateios && !validacaoRateios.valido);
-  const temPendencias = errosLancamento.length > 0 || temPendenciasRateios;
+  const grupos = [
+    { titulo: 'Pendências nos rateios', tipo: 'Rateio', validacao: validacaoRateios },
+    { titulo: 'Pendências nas deduções', tipo: 'Dedução', validacao: validacaoDeducoes },
+  ].filter(grupo => grupo.validacao && !grupo.validacao.valido);
+  const temPendencias = errosLancamento.length > 0 || grupos.length > 0;
 
   return (
     <div
@@ -38,24 +48,24 @@ export const LancamentoValidationSummary = forwardRef<HTMLDivElement, Props>(({
         </div>
       )}
 
-      {temPendenciasRateios && validacaoRateios && (
-        <div className="space-y-2">
+      {grupos.map(({ titulo, tipo, validacao }) => validacao && (
+        <div key={tipo} className="space-y-2">
           <p className="flex items-center gap-2 font-semibold text-destructive">
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Pendências nos rateios
+            {titulo}
           </p>
           <ul className="space-y-1.5 break-words text-foreground">
-            {validacaoRateios.pendencias.map(({ numero, mensagens }) => (
+            {validacao.pendencias.map(({ numero, mensagens }) => (
               <li key={numero}>
-                <strong>Rateio {numero}:</strong> {mensagens.join('; ')}.
+                <strong>{tipo} {numero}:</strong> {mensagens.join('; ')}.
               </li>
             ))}
-            {validacaoRateios.errosGerais.map(mensagem => (
+            {validacao.errosGerais.map(mensagem => (
               <li key={mensagem} className="text-destructive">{mensagem}</li>
             ))}
           </ul>
         </div>
-      )}
+      ))}
     </div>
   );
 });

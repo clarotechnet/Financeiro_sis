@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/useAuth';
 import {
   Receita,
   ReceitaContaOpcao,
+  ReceitaExclusaoRegistro,
   ReceitaFilters,
   ReceitaFormPayload,
   ReceitaKpis,
@@ -222,6 +223,18 @@ export function useReceitas() {
     await fetchData();
   }, [fetchData, user?.id]);
 
+  const deleteReceita = useCallback(async (id: string, excluirLote: boolean, registros: ReceitaExclusaoRegistro[]) => {
+    if (!user?.id) throw new Error('Usuário não autenticado.');
+    const { data: total, error: deleteError } = await externalSupabase.rpc('excluir_receita', {
+      p_receita_id: id,
+      p_excluir_lote: excluirLote,
+      p_registros_esperados: registros,
+    });
+    if (deleteError) throw new Error(deleteError.message);
+    if (Number(total) !== registros.length) throw new Error('Não foi possível confirmar a exclusão. Atualize os dados.');
+    await fetchData();
+  }, [fetchData, user?.id]);
+
   const setFilters = (next: Partial<ReceitaFilters>) => {
     setFiltersState(prev => ({ ...prev, ...next }));
   };
@@ -240,6 +253,7 @@ export function useReceitas() {
     fetchData,
     submitReceita,
     updateReceita,
+    deleteReceita,
     isLoading,
     error,
     kpis,

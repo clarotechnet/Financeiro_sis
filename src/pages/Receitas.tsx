@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   FileEdit,
   Loader2,
   Pencil,
@@ -15,18 +17,22 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { LoadingSpinner } from '@/components/comissionamento/LoadingSpinner';
+import { LancamentoValidationSummary } from '@/components/comissionamento/LancamentoValidationSummary';
 import { MonthPeriodNavigator } from '@/components/MonthPeriodNavigator';
 import { useAuth } from '@/contexts/useAuth';
 import { useReceitas } from '@/hooks/useReceitas';
-import { Receita, ReceitaContaOpcao, ReceitaFormPayload, ReceitaSetorOpcao, ReceitaUnidadeOpcao } from '@/types/receitas';
+import { Receita, ReceitaContaOpcao, ReceitaExclusaoRegistro, ReceitaFormPayload, ReceitaSetorOpcao, ReceitaUnidadeOpcao } from '@/types/receitas';
 import { canManageExistingFinancialData } from '@/lib/profileRoles';
+import { validarReceita } from '@/lib/validacaoReceitas';
 import { ReceitaBatchFields, ReceitaRateioForm, createReceitaRateio } from '@/components/receitas/ReceitaBatchFields';
 import { clampMonthlyOccurrences } from '@/utils/monthlyDates';
-import { getReceitaDeducoes, getReceitaLote, groupReceitas, receitaCents } from '@/utils/receitaRateios';
+import { getReceitaDeducoes, getReceitaExclusao, getReceitaLote, groupReceitas, receitaCents } from '@/utils/receitaRateios';
+import { useToast } from '@/hooks/use-toast';
 
 const PAGE_SIZE = 50;
 
@@ -189,11 +195,14 @@ interface ReceitaFormDialogProps {
   onClose: () => void;
   receita: Receita | null;
   editarLote: boolean;
+  clonando: boolean;
   receitas: Receita[];
   opcoesContas: ReceitaContaOpcao[];
   opcoesUnidades: ReceitaUnidadeOpcao[];
   opcoesSetores: ReceitaSetorOpcao[];
   onSubmit: (payload: ReceitaFormPayload) => Promise<void>;
+  onClone?: () => void;
+  onDelete?: (registros: ReceitaExclusaoRegistro[]) => Promise<void>;
 }
 
 const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
@@ -201,11 +210,14 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
   onClose,
   receita: receitaOriginal,
   editarLote,
+  clonando,
   receitas,
   opcoesContas,
   opcoesUnidades,
   opcoesSetores,
   onSubmit,
+  onClone,
+  onDelete,
 }) => {
   const { profile, user } = useAuth();
   const loteItems = useMemo(() => getReceitaLote(receitaOriginal, receitas, editarLote), [receitaOriginal, receitas, editarLote]);
@@ -214,31 +226,37 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
       valor: loteItems.reduce((total, item) => total + receitaCents(item.valor), 0) / 100 }
     : receitaOriginal, [receitaOriginal, editarLote, loteItems]);
   const userName = profile?.display_name || user?.email || '';
-  const isEditing = Boolean(receita);
+  const isEditing = Boolean(receita) && !clonando;
   const isDeducaoRow = normalizeNatureza(receita?.conta_natureza) === 'deducao';
   const canManageDeducoes = !receita || (!receita.receita_pai_id && !isDeducaoRow);
   const [form, setForm] = useState<ReceitaFormState>({ ...emptyForm, nome: userName });
   const [valorDisplay, setValorDisplay] = useState('');
   const [deducoes, setDeducoes] = useState<ReceitaDeducaoFormState[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmacaoExclusao, setConfirmacaoExclusao] = useState<ReturnType<typeof getReceitaExclusao> | null>(null);
+  const [deleteError, setDeleteError] = useState('');
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const [usarMultiplasReceitas, setUsarMultiplasReceitas] = useState(false);
   const [quantidadeReceitas, setQuantidadeReceitas] = useState(2);
   const [usarRateio, setUsarRateio] = useState(false);
   const [rateios, setRateios] = useState<ReceitaRateioForm[]>([]);
-  const loteExistente = Boolean(editarLote && receitaOriginal?.rateio_lote_id);
-  const itemIndividual = Boolean(receitaOriginal?.rateio_lote_id && !editarLote);
+  const resumoPendenciasRef = useRef<HTMLDivElement>(null);
+  const loteOrigem = Boolean(editarLote && receitaOriginal?.rateio_lote_id);
+  const loteExistente = isEditing && loteOrigem;
+  const itemIndividual = isEditing && Boolean(receitaOriginal?.rateio_lote_id && !editarLote);
+  const busy = submitting || deleting;
   const resetBatch = React.useCallback(() => {
     setUsarMultiplasReceitas(false);
     setQuantidadeReceitas(2);
-    setUsarRateio(loteExistente);
-    setRateios(loteExistente ? loteItems.map(item => createReceitaRateio({
-      id: item.id, cliente: item.cliente, unidade_codigo: item.unidade_codigo || '',
+    setUsarRateio(loteOrigem);
+    setRateios(loteOrigem ? loteItems.map(item => createReceitaRateio({
+      id: isEditing ? item.id : undefined, cliente: item.cliente, unidade_codigo: item.unidade_codigo || '',
       setor_codigo: item.setor_codigo || '', plano_conta_id: item.plano_conta_id,
       valor: currencyDigitsFromValue(item.valor),
     })) : []);
-  }, [loteExistente, loteItems]);
+  }, [loteOrigem, loteItems, isEditing]);
 
   const contasReceita = useMemo(
     () => opcoesContas.filter(opcao => normalizeNatureza(opcao.natureza) === 'receita'),
@@ -250,23 +268,24 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
     [opcoesContas]
   );
 
-  const contasPrincipais = canManageDeducoes ? contasReceita : opcoesContas;
+  const contasPrincipais = canManageDeducoes ? contasReceita : receita?.receita_pai_id ? contasDeducao : opcoesContas;
 
   const deducoesVinculadas = useMemo(() => {
     return getReceitaDeducoes(loteItems, receitas);
   }, [loteItems, receitas]);
 
-  useEffect(() => {
-    if (!open) return;
+  const resetForm = React.useCallback(() => {
     setError('');
+    setDeleteError('');
+    setConfirmacaoExclusao(null);
     setSuccess(false);
     resetBatch();
 
     if (receita) {
       const digits = currencyDigitsFromValue(receita.valor);
       setForm({
-        data_recebimento: receita.data_recebimento?.slice(0, 10) || '',
-        nome: receita.nome || '',
+        data_recebimento: clonando ? '' : receita.data_recebimento?.slice(0, 10) || '',
+        nome: clonando ? userName : receita.nome || '',
         cliente: receita.cliente || '',
         valor: digits,
         unidade_codigo: receita.unidade_codigo || '',
@@ -285,7 +304,11 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
     setForm({ ...emptyForm, nome: userName });
     setValorDisplay('');
     setDeducoes([]);
-  }, [deducoesVinculadas, open, receita, userName, resetBatch]);
+  }, [clonando, deducoesVinculadas, receita, userName, resetBatch]);
+
+  useEffect(() => {
+    if (open) resetForm();
+  }, [open, resetForm]);
 
   const set = (field: keyof ReceitaFormState, value: string) => {
     setForm(prev => ({ ...prev, [field]: value }));
@@ -324,72 +347,50 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
     setDeducoes(prev => prev.filter(item => item.localId !== localId));
   };
 
-  const receitaBruta = Number(form.valor || 0) / 100;
-  const totalDeducoes = deducoes.reduce((sum, item) => sum + (Number(item.valor || 0) / 100), 0);
-  const receitaLiquida = receitaBruta - totalDeducoes;
-  const rateiosValidos = !usarRateio || (rateios.length > 0 && rateios.every(item =>
-    item.cliente.trim() && item.unidade_codigo && item.setor_codigo &&
-    contasReceita.some(conta => conta.id === item.plano_conta_id) && Number(item.valor) > 0
-  ) && rateios.reduce((sum, item) => sum + Number(item.valor || 0), 0) === Number(form.valor || 0));
-  const deducoesComDados = deducoes.filter(item =>
-    item.plano_conta_id || item.valor || item.descricao.trim()
-  );
-  const deducoesValidas = !canManageDeducoes || deducoesComDados.every(item =>
-    item.plano_conta_id && Number(item.valor || 0) > 0
-  );
+  const validacao = validarReceita({
+    form,
+    rateios: usarRateio ? rateios : undefined,
+    deducoes: canManageDeducoes ? deducoes : undefined,
+    unidades: opcoesUnidades.map(option => option.codigo),
+    setores: opcoesSetores.map(option => option.codigo),
+    contasPrincipais: contasPrincipais.map(option => option.id),
+    contasReceita: contasReceita.map(option => option.id),
+    contasDeducao: contasDeducao.map(option => option.id),
+  });
+  const receitaBruta = validacao.valorTotalCents / 100;
+  const totalDeducoes = validacao.totalDeducoesCents / 100;
+  const receitaLiquida = (validacao.valorTotalCents - validacao.totalDeducoesCents) / 100;
 
-  const isValid = Boolean(
-    form.data_recebimento &&
-    form.nome.trim() &&
-    form.cliente.trim() &&
-    Number(form.valor) > 0 &&
-    (usarRateio || (form.unidade_codigo && form.setor_codigo && form.plano_conta_id)) &&
-    rateiosValidos &&
-    deducoesValidas &&
-    totalDeducoes <= receitaBruta
-  );
+  const mostrarPendencias = () => {
+    resumoPendenciasRef.current?.focus({ preventScroll: true });
+    resumoPendenciasRef.current?.scrollIntoView({ block: 'start' });
+  };
 
-  const handleClear = () => {
-    resetBatch();
-    if (receita) {
-      const digits = currencyDigitsFromValue(receita.valor);
-      setForm({
-        data_recebimento: receita.data_recebimento?.slice(0, 10) || '',
-        nome: receita.nome || '',
-        cliente: receita.cliente || '',
-        valor: digits,
-        unidade_codigo: receita.unidade_codigo || '',
-        setor_codigo: receita.setor_codigo || '',
-        plano_conta_id: receita.plano_conta_id || '',
-        banco: receita.banco || '',
-        forma_recebimento: receita.forma_recebimento || '',
-        documento: receita.documento || '',
-        descricao: receita.descricao || '',
-      });
-      setValorDisplay(fmtCurrencyDisplay(digits));
-      setDeducoes(deducoesVinculadas.map(createDeducaoItemFromReceita));
-      setError('');
-      return;
+  const solicitarExclusao = () => {
+    setDeleteError('');
+    setConfirmacaoExclusao(getReceitaExclusao(receitaOriginal, receitas, editarLote));
+  };
+
+  const confirmarExclusao = async () => {
+    if (!onDelete || !confirmacaoExclusao?.registros.length || busy) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await onDelete(confirmacaoExclusao.registros);
+      setConfirmacaoExclusao(null);
+      onClose();
+    } catch (err: unknown) {
+      setDeleteError(err instanceof Error ? err.message : 'Erro ao excluir receita.');
+    } finally {
+      setDeleting(false);
     }
-
-    setForm({ ...emptyForm, nome: userName });
-    setValorDisplay('');
-    setDeducoes([]);
-    setError('');
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
-    if (!isValid) {
-      if (!rateiosValidos) {
-        setError('Preencha cada rateio e confira se a soma corresponde ao valor geral.');
-      } else if (!deducoesValidas) {
-        setError('Preencha a conta e o valor de cada imposto/dedução adicionado.');
-      } else if (totalDeducoes > receitaBruta) {
-        setError('O total de impostos/deduções não pode ser maior que o valor da receita.');
-      } else {
-        setError('Preencha todos os campos obrigatórios.');
-      }
+    if (busy) return;
+    if (!validacao.valido) {
+      setError('');
+      mostrarPendencias();
       return;
     }
 
@@ -402,7 +403,7 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
         nome: form.nome.trim(),
         cliente: form.cliente.trim(),
         descricao: form.descricao.trim() || null,
-        valor: parseFloat(form.valor.replace(/\D/g, '')) / 100,
+        valor: receitaBruta,
         plano_conta_id: form.plano_conta_id,
         unidade_codigo: form.unidade_codigo,
         setor_codigo: form.setor_codigo,
@@ -410,13 +411,13 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
         forma_recebimento: form.forma_recebimento.trim() || null,
         documento: form.documento.trim() || null,
         quantidade_receitas: usarMultiplasReceitas ? quantidadeReceitas : 1,
-        editar_lote: editarLote,
+        editar_lote: isEditing && editarLote,
         rateios: usarRateio ? rateios.map(item => ({
-          ...(item.id ? { id: item.id } : {}), cliente: item.cliente.trim(),
+          ...(isEditing && item.id ? { id: item.id } : {}), cliente: item.cliente.trim(),
           unidade_codigo: item.unidade_codigo, setor_codigo: item.setor_codigo,
           plano_conta_id: item.plano_conta_id, valor: Number(item.valor) / 100,
         })) : [],
-        deducoes: canManageDeducoes ? deducoesComDados.map(item => ({
+        deducoes: canManageDeducoes ? deducoes.map(item => ({
           plano_conta_id: item.plano_conta_id,
           valor: parseFloat(item.valor.replace(/\D/g, '')) / 100,
           descricao: item.descricao.trim() || null,
@@ -435,10 +436,11 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
   const selectClass = "w-full bg-card border border-border rounded-lg px-3 py-2 text-foreground text-sm";
 
   return (
-    <Dialog open={open} onOpenChange={(value) => { if (!value && !submitting) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" onInteractOutside={event => { if (submitting) event.preventDefault(); }}>
+    <Dialog open={open} onOpenChange={(value) => { if (!value && !busy) onClose(); }}>
+      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" onInteractOutside={event => { if (busy) event.preventDefault(); }}>
         <DialogHeader>
-          <DialogTitle>{isEditing ? 'Editar Lançamento de Receita' : 'Novo Lançamento de Receita'}</DialogTitle>
+          <DialogTitle>{isEditing ? 'Editar Lançamento de Receita' : clonando ? 'Clonar Lançamento de Receita' : 'Novo Lançamento de Receita'}</DialogTitle>
+          <DialogDescription className="sr-only">Informações, rateios e deduções do lançamento de receita.</DialogDescription>
           {loteExistente && <p className="text-sm text-muted-foreground">Edição do lote completo. Os campos gerais afetam todos os itens deste mês.</p>}
           {itemIndividual && <p className="text-sm text-muted-foreground">Edição somente deste item. Os demais rateios não serão alterados.</p>}
         </DialogHeader>
@@ -447,15 +449,16 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
           <div className="flex flex-col items-center gap-3 py-8">
             <CheckCircle className="w-12 h-12 text-success" />
             <p className="text-lg font-semibold text-foreground">
-              {isEditing ? 'Receita atualizada com sucesso!' : 'Receita registrada com sucesso!'}
+              {isEditing ? 'Receita atualizada com sucesso!' : clonando ? 'Cópia registrada com sucesso!' : 'Receita registrada com sucesso!'}
             </p>
           </div>
         ) : (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4">
               <div className="space-y-1">
-                <Label className="text-sm font-medium">Data de Recebimento *</Label>
+                <Label htmlFor="receita-data" className="text-sm font-medium">Data de Recebimento *</Label>
                 <Input
+                  id="receita-data"
                   type="date"
                   value={form.data_recebimento}
                   onChange={event => set('data_recebimento', event.target.value)}
@@ -463,8 +466,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               </div>
 
               <div className="space-y-1">
-                <Label className="text-sm font-medium">Nome Do Lançador*</Label>
+                <Label htmlFor="receita-nome" className="text-sm font-medium">Nome Do Lançador*</Label>
                 <Input
+                  id="receita-nome"
                   value={form.nome}
                   readOnly
                   className="bg-muted/50 cursor-not-allowed"
@@ -473,8 +477,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               </div>
 
               <div className="space-y-1">
-                <Label className="text-sm font-medium">{usarRateio ? 'Cliente / Origem Geral *' : 'Cliente / Origem *'}</Label>
+                <Label htmlFor="receita-cliente" className="text-sm font-medium">{usarRateio ? 'Cliente / Origem Geral *' : 'Cliente / Origem *'}</Label>
                 <Input
+                  id="receita-cliente"
                   placeholder="Ex: Cliente, contrato ou fonte da receita"
                   value={form.cliente}
                   onChange={event => set('cliente', event.target.value)}
@@ -482,8 +487,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               </div>
 
               <div className="space-y-1">
-                <Label className="text-sm font-medium">Valor *</Label>
+                <Label htmlFor="receita-valor" className="text-sm font-medium">Valor *</Label>
                 <Input
+                  id="receita-valor"
                   placeholder="R$ 0,00"
                   inputMode="decimal"
                   value={valorDisplay}
@@ -492,8 +498,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               </div>
 
               <div className="space-y-1 md:col-span-2">
-                <Label className="text-sm font-medium">Unidade *</Label>
+                <Label htmlFor="receita-unidade" className="text-sm font-medium">Unidade *</Label>
                 <select
+                  id="receita-unidade"
                   className={selectClass}
                   value={form.unidade_codigo}
                   disabled={usarRateio}
@@ -509,8 +516,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               </div>
 
               <div className="space-y-1 md:col-span-2">
-                <Label className="text-sm font-medium">Centro de Custo *</Label>
+                <Label htmlFor="receita-setor" className="text-sm font-medium">Centro de Custo *</Label>
                 <select
+                  id="receita-setor"
                   className={selectClass}
                   value={form.setor_codigo}
                   disabled={usarRateio}
@@ -526,8 +534,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               </div>
 
               <div className="space-y-1 md:col-span-2">
-                <Label className="text-sm font-medium">Conta Analítica *</Label>
+                <Label htmlFor="receita-conta" className="text-sm font-medium">Conta Analítica *</Label>
                 <select
+                  id="receita-conta"
                   className={selectClass}
                   value={form.plano_conta_id}
                   disabled={usarRateio}
@@ -591,7 +600,7 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                 quantity={quantidadeReceitas}
                 onQuantityChange={value => setQuantidadeReceitas(Math.max(2, clampMonthlyOccurrences(value)))}
                 startDate={form.data_recebimento}
-                totalCents={Number(form.valor || 0)}
+                totalCents={validacao.valorTotalCents}
                 split={usarRateio}
                 lockedSplit={loteExistente}
                 onSplitChange={checked => {
@@ -605,6 +614,8 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                 onItemsChange={setRateios}
                 seed={{ cliente: form.cliente, unidade_codigo: form.unidade_codigo, setor_codigo: form.setor_codigo, plano_conta_id: form.plano_conta_id }}
                 contas={contasReceita} unidades={opcoesUnidades} setores={opcoesSetores} editing={isEditing}
+                temPendencias={!validacao.validacaoRateios.valido}
+                onVerPendencias={mostrarPendencias}
               />}
 
               {canManageDeducoes && (
@@ -613,10 +624,12 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                     <div>
                       <h4 className="text-sm font-bold text-foreground">Impostos / Deduções</h4>
                       <p className="text-xs text-muted-foreground">
-                        {usarRateio ? 'As deduções serão distribuídas proporcionalmente entre os rateios, com fechamento em centavos.' : 'Lance ISS, ICMS, PIS/COFINS ou outras deduções vinculadas a esta receita.'}
+                        {validacao.deducaoSemReceita
+                          ? 'Receita zerada: as deduções serão vinculadas ao único destino selecionado.'
+                          : usarRateio ? 'As deduções serão distribuídas proporcionalmente entre os rateios, com fechamento em centavos.' : 'Lance ISS, ICMS, PIS/COFINS ou outras deduções vinculadas a esta receita.'}
                       </p>
                     </div>
-                    <Button type="button" variant="outline" size="sm" onClick={addDeducao} className="gap-1">
+                    <Button type="button" variant="outline" size="sm" onClick={addDeducao} disabled={deducoes.length >= 100 || busy} className="gap-1">
                       <Plus className="h-4 w-4" />
                       Adicionar Dedução
                     </Button>
@@ -625,13 +638,15 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                   {deducoes.length > 0 && (
                     <div className="space-y-3">
                       {deducoes.map((deducao, index) => (
-                        <div
+                        <fieldset
                           key={deducao.localId}
-                          className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-background/70 p-3 md:grid-cols-[1fr_150px_1fr_auto]"
+                          className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-border bg-background/70 p-3 md:grid-cols-[minmax(0,1fr)_150px_minmax(0,1fr)_auto]"
                         >
+                          <legend className="px-1 text-sm font-semibold">Dedução {index + 1}</legend>
                           <div className="space-y-1">
-                            <Label className="text-xs text-muted-foreground">Conta de Dedução *</Label>
+                            <Label htmlFor={`deducao-conta-${deducao.localId}`} className="text-xs text-muted-foreground">Conta de Dedução *</Label>
                             <select
+                              id={`deducao-conta-${deducao.localId}`}
                               className={selectClass}
                               value={deducao.plano_conta_id}
                               onChange={event => handleDeducaoChange(deducao.localId, 'plano_conta_id', event.target.value)}
@@ -646,8 +661,9 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                           </div>
 
                           <div className="space-y-1">
-                            <Label className="text-xs text-muted-foreground">Valor *</Label>
+                            <Label htmlFor={`deducao-valor-${deducao.localId}`} className="text-xs text-muted-foreground">Valor *</Label>
                             <Input
+                              id={`deducao-valor-${deducao.localId}`}
                               placeholder="R$ 0,00"
                               inputMode="decimal"
                               value={deducao.valorDisplay}
@@ -672,11 +688,12 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                               className="h-10 w-10 p-0 text-destructive hover:text-destructive"
                               onClick={() => removeDeducao(deducao.localId)}
                               title="Remover dedução"
+                              aria-label={`Remover dedução ${index + 1}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
-                        </div>
+                        </fieldset>
                       ))}
                     </div>
                   )}
@@ -688,7 +705,7 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                     </div>
                     <div className="rounded-lg border border-border bg-background/70 px-3 py-2">
                       <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Total de Deduções</div>
-                      <div className="font-bold text-red-500">{fmtBRL(totalDeducoes)}</div>
+                      <div className="font-bold text-red-500">{fmtBRL(totalDeducoes ? -totalDeducoes : 0)}</div>
                     </div>
                     <div className="rounded-lg border border-border bg-background/70 px-3 py-2">
                       <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Receita Líquida</div>
@@ -698,16 +715,10 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
                     </div>
                   </div>
 
-                  {deducoesComDados.length > 0 && !deducoesValidas && (
-                    <p className="text-xs text-destructive">
-                      Preencha a conta e o valor de cada imposto/dedução adicionada.
-                    </p>
-                  )}
-
-                  {totalDeducoes > receitaBruta && receitaBruta > 0 && (
-                    <p className="text-xs text-destructive">
-                      O total de impostos/deduções não pode ser maior que a receita bruta.
-                    </p>
+                  {!validacao.validacaoDeducoes.valido && (
+                    <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={mostrarPendencias}>
+                      <AlertCircle className="h-4 w-4" />Ver pendências das deduções
+                    </Button>
                   )}
 
                   {contasDeducao.length === 0 && (
@@ -719,18 +730,53 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
               )}
             </div>
 
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            <LancamentoValidationSummary
+              ref={resumoPendenciasRef}
+              errosLancamento={validacao.errosLancamento}
+              validacaoRateios={usarRateio ? validacao.validacaoRateios : undefined}
+              validacaoDeducoes={canManageDeducoes ? validacao.validacaoDeducoes : undefined}
+            />
+            {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
 
-            <DialogFooter className="flex gap-2 sm:gap-2">
-              <Button variant="ghost" onClick={onClose} disabled={submitting}>Fechar</Button>
-              <Button variant="outline" onClick={handleClear} disabled={submitting}>
-                {isEditing ? 'Restaurar' : 'Limpar'}
-              </Button>
-              <Button onClick={handleSubmit} disabled={submitting || !isValid}>
-                {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                {isEditing ? 'Salvar Alterações' : 'Salvar'}
-              </Button>
+            <DialogFooter className="flex gap-2 sm:justify-between sm:space-x-0">
+              {isEditing && onDelete && <Button variant="destructive" onClick={solicitarExclusao} disabled={busy}>
+                <Trash2 className="h-4 w-4" />{loteExistente ? 'Excluir Lote' : isDeducaoRow ? 'Excluir Dedução' : 'Excluir Receita'}
+              </Button>}
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
+                {isEditing && onClone && canManageDeducoes && <Button variant="outline" onClick={onClone} disabled={busy}>
+                  <Copy className="h-4 w-4" />Clonar Lançamento
+                </Button>}
+                <Button variant="ghost" onClick={onClose} disabled={busy}>Fechar</Button>
+                <Button variant="outline" onClick={resetForm} disabled={busy}>
+                  {isEditing || clonando ? 'Restaurar' : 'Limpar'}
+                </Button>
+                <Button onClick={handleSubmit} disabled={busy}>
+                  {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                  {isEditing ? 'Salvar Alterações' : clonando ? 'Criar Cópia' : 'Salvar'}
+                </Button>
+              </div>
             </DialogFooter>
+            <AlertDialog open={!!confirmacaoExclusao} onOpenChange={value => { if (!value && !deleting) setConfirmacaoExclusao(null); }}>
+              <AlertDialogContent className="max-h-[90dvh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-md" onEscapeKeyDown={event => { if (deleting) event.preventDefault(); }}>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>{loteExistente ? 'Excluir lote de receitas?' : isDeducaoRow ? 'Excluir esta dedução?' : 'Excluir esta receita?'}</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {receita?.cliente} · {fmtDate(receita?.data_recebimento)} · {fmtBRL(isDeducaoRow ? -(receita?.valor || 0) : receita?.valor)}.
+                    {' '}Serão excluídos {confirmacaoExclusao?.items.length || 0} registro(s)
+                    {!!confirmacaoExclusao?.deducoes && ` e ${confirmacaoExclusao.deducoes} dedução(ões) vinculada(s)`}.
+                    {' '}Outros lançamentos e meses não serão alterados. Esta ação não pode ser desfeita.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                {deleteError && <p className="text-sm text-destructive" role="alert">{deleteError}</p>}
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+                  <Button variant="destructive" onClick={confirmarExclusao} disabled={deleting || !confirmacaoExclusao?.registros.length}>
+                    {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
+                    Confirmar Exclusão
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </>
         )}
       </DialogContent>
@@ -741,10 +787,12 @@ const ReceitaFormDialog: React.FC<ReceitaFormDialogProps> = ({
 const Receitas: React.FC = () => {
   const hook = useReceitas();
   const { profile } = useAuth();
+  const { toast } = useToast();
   const canManageReceitas = canManageExistingFinancialData(profile?.role);
   const [formOpen, setFormOpen] = useState(false);
   const [editingReceita, setEditingReceita] = useState<Receita | null>(null);
   const [editarLote, setEditarLote] = useState(false);
+  const [clonando, setClonando] = useState(false);
   const [expandedLotes, setExpandedLotes] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(0);
 
@@ -830,21 +878,36 @@ const Receitas: React.FC = () => {
     setFormOpen(false);
     setEditingReceita(null);
     setEditarLote(false);
+    setClonando(false);
   };
 
   const handleOpenNew = () => {
     setEditingReceita(null);
     setEditarLote(false);
+    setClonando(false);
+    setFormOpen(true);
+  };
+
+  const handleOpenEdit = (row: Receita, lote: boolean) => {
+    setEditingReceita(row);
+    setEditarLote(lote);
+    setClonando(false);
     setFormOpen(true);
   };
 
   const handleSubmitReceita = (payload: ReceitaFormPayload) => {
-    if (editingReceita?.id) {
+    if (editingReceita?.id && !clonando) {
       if (!canManageReceitas) throw new Error('Seu perfil pode lançar receitas, mas não pode editar registros existentes.');
       return hook.updateReceita(editingReceita.id, payload);
     }
 
     return hook.submitReceita(payload);
+  };
+
+  const handleDeleteReceita = async (registros: ReceitaExclusaoRegistro[]) => {
+    if (!canManageReceitas || !editingReceita?.id || clonando) throw new Error('Seu perfil não pode excluir este lançamento.');
+    await hook.deleteReceita(editingReceita.id, editarLote, registros);
+    toast({ title: 'Lançamento excluído', description: `${registros.length} registro(s) removido(s).` });
   };
 
   return (
@@ -895,11 +958,14 @@ const Receitas: React.FC = () => {
             onClose={handleCloseForm}
             receita={editingReceita}
             editarLote={editarLote}
+            clonando={clonando}
             receitas={hook.allData}
             opcoesContas={hook.opcoesContas}
             opcoesUnidades={hook.opcoesUnidades}
             opcoesSetores={hook.opcoesSetores}
             onSubmit={handleSubmitReceita}
+            onClone={canManageReceitas ? () => setClonando(true) : undefined}
+            onDelete={canManageReceitas ? handleDeleteReceita : undefined}
           />
 
           <div className="filter-section">
@@ -1001,11 +1067,11 @@ const Receitas: React.FC = () => {
               </div>
               <div className="card">
                 <div className="text-xs text-muted-foreground uppercase tracking-wide">Deduções</div>
-                <div className="text-xl font-extrabold text-red-500 mt-1">{fmtBRL(hook.kpis.totalDeducoes)}</div>
+                <div className="text-xl font-extrabold text-red-500 mt-1">{fmtBRL(hook.kpis.totalDeducoes ? -hook.kpis.totalDeducoes : 0)}</div>
               </div>
               <div className="card">
                 <div className="text-xs text-muted-foreground uppercase tracking-wide">Receita Líquida</div>
-                <div className="text-xl font-extrabold text-primary mt-1">{fmtBRL(hook.kpis.receitaLiquida)}</div>
+                <div className={`text-xl font-extrabold mt-1 ${hook.kpis.receitaLiquida < 0 ? 'text-red-500' : 'text-primary'}`}>{fmtBRL(hook.kpis.receitaLiquida)}</div>
               </div>
             </div>
 
@@ -1067,9 +1133,7 @@ const Receitas: React.FC = () => {
                               <span>{group.items.length} rateio(s) nos filtros</span>
                               <strong>{fmtBRL(group.items.reduce((sum, row) => sum + receitaCents(row.valor), 0) / 100)}</strong>
                               {group.row.parcela_total && <span>Parcela {group.row.parcela_numero}/{group.row.parcela_total}</span>}
-                              {canManageReceitas && <Button variant="outline" size="sm" className="gap-1" title="Editar lote completo, incluindo itens fora dos filtros" onClick={() => {
-                                setEditingReceita(group.row); setEditarLote(true); setFormOpen(true);
-                              }}><Pencil className="h-3 w-3" />Editar lote completo</Button>}
+                              {canManageReceitas && <Button variant="outline" size="sm" className="gap-1" title="Editar lote completo, incluindo itens fora dos filtros" onClick={() => handleOpenEdit(group.row, true)}><Pencil className="h-3 w-3" />Editar lote completo</Button>}
                             </div>
                           </td>
                         </tr>}
@@ -1081,11 +1145,7 @@ const Receitas: React.FC = () => {
                               variant="ghost"
                               size="sm"
                               className="h-6 w-6 p-0"
-                              onClick={() => {
-                                setEditingReceita(row);
-                                setEditarLote(false);
-                                setFormOpen(true);
-                              }}
+                              onClick={() => handleOpenEdit(row, false)}
                               title="Editar receita"
                             >
                               <Pencil className="w-3 h-3 text-muted-foreground hover:text-primary" />
@@ -1111,8 +1171,8 @@ const Receitas: React.FC = () => {
                         <td className="sticky right-[112px] z-[5] break-words border-l border-border bg-card group-hover:bg-muted">
                           {row.descricao || '-'}
                         </td>
-                        <td className="sticky right-0 z-[5] whitespace-nowrap bg-card text-right font-semibold group-hover:bg-muted">
-                          {fmtBRL(row.valor)}
+                        <td className={`sticky right-0 z-[5] whitespace-nowrap bg-card text-right font-semibold group-hover:bg-muted ${row.conta_natureza === 'Dedução' ? 'text-red-500' : ''}`}>
+                          {fmtBRL(row.conta_natureza === 'Dedução' ? -(Number(row.valor) || 0) : row.valor)}
                         </td>
                       </tr>
                         ))}

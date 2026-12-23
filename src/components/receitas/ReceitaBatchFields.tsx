@@ -1,4 +1,4 @@
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Minus, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { ReceitaContaOpcao, ReceitaSetorOpcao, ReceitaUnidadeOpcao } from '@/types/receitas';
@@ -37,6 +37,8 @@ interface Props {
   unidades: ReceitaUnidadeOpcao[];
   setores: ReceitaSetorOpcao[];
   editing: boolean;
+  temPendencias: boolean;
+  onVerPendencias: () => void;
 }
 
 export function ReceitaBatchFields(props: Props) {
@@ -91,8 +93,10 @@ export function ReceitaBatchFields(props: Props) {
           <label className="min-w-0 space-y-1 text-sm md:col-span-2">Conta Analítica *<select className={selectClass} value={item.plano_conta_id} onChange={event => update(item.localId, 'plano_conta_id', event.target.value)}><option value="">Selecione...</option>{props.contas.map(option => <option key={option.id} value={option.id}>{option.nome}</option>)}</select></label>
           <div className="md:col-span-2 flex justify-end"><Button type="button" variant="ghost" size="icon" disabled={items.length <= 1} title={`Remover rateio ${index + 1}`} aria-label={`Remover rateio ${index + 1}`} onClick={() => props.onItemsChange(items.filter(row => row.localId !== item.localId))}><Trash2 className="text-destructive" /></Button></div>
         </fieldset>)}
-        <Button type="button" variant="outline" size="sm" disabled={items.length >= 100} onClick={() => props.onItemsChange([...items, createReceitaRateio(props.seed)])} className="gap-2"><Plus className="h-4 w-4" />Adicionar rateio</Button>
-        {difference !== 0 && <p className="text-xs text-destructive">A soma dos rateios deve ser igual ao valor geral.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={items.length >= 100} onClick={() => props.onItemsChange([...items, createReceitaRateio(props.seed)])} className="gap-2"><Plus className="h-4 w-4" />Adicionar rateio</Button>
+          {props.temPendencias && <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={props.onVerPendencias}><AlertCircle className="h-4 w-4" />Ver pendências dos rateios</Button>}
+        </div>
       </>}
     </section>
   </>;
